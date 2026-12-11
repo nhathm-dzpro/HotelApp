@@ -1,0 +1,22 @@
+{
+  "name": "hotel-booking-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hotel Booking App Monorepo (React Native Expo + Node.js Express + MySQL + Shared TypeScript)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:backend": "npm run dev --workspace=@hotel-booking/backend",
+    "dev:mobile": "npm run start --workspace=@hotel-booking/mobile",
+    "build:shared": "npm run build --workspace=@hotel-booking/shared",
+    "build:backend": "npm run build --workspace=@hotel-booking/backend",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  }
+}
