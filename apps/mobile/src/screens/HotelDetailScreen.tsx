@@ -16,6 +16,7 @@ import { RootStackParamList } from '../navigation/types';
 import { Loading } from '../components/Loading';
 import { Button } from '../components/Button';
 import { hotelService } from '../services/hotel.service';
+import { useFavoriteStore } from '../store/favoriteStore';
 import { formatCurrency } from '../utils/formatCurrency';
 import { formatDate } from '../utils/formatDate';
 import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
@@ -36,7 +37,8 @@ export function HotelDetailScreen({ route, navigation }: Props) {
   const [hotel, setHotel] = useState<HotelDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
-  const [isFavorite, setIsFavorite] = useState(false);
+  const { favoriteMap, toggleFavorite } = useFavoriteStore();
+  const isFavorite = Boolean(favoriteMap[hotelId]);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
 
   useEffect(() => {
@@ -109,7 +111,7 @@ export function HotelDetailScreen({ route, navigation }: Props) {
             <TouchableOpacity
               activeOpacity={0.85}
               style={styles.circleBtn}
-              onPress={() => setIsFavorite((prev) => !prev)}
+              onPress={() => void toggleFavorite(hotelId)}
             >
               <Ionicons
                 name={isFavorite ? 'heart' : 'heart-outline'}

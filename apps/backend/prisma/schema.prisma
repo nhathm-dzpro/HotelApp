@@ -22,31 +22,34 @@ enum PaymentStatus {
 }
 
 model User {
-  id        Int       @id @default(autoincrement())
-  fullName  String    @map("full_name") @db.VarChar(100)
-  email     String    @unique @db.VarChar(150)
-  password  String    @db.VarChar(255)
-  phone     String?   @db.VarChar(20)
-  createdAt DateTime  @default(now()) @map("created_at")
+  id            Int            @id @default(autoincrement())
+  fullName      String         @map("full_name") @db.VarChar(100)
+  email         String         @unique @db.VarChar(150)
+  password      String         @db.VarChar(255)
+  phone         String?        @db.VarChar(20)
+  createdAt     DateTime       @default(now()) @map("created_at")
 
-  bookings  Booking[]
-  reviews   Review[]
+  bookings      Booking[]
+  reviews       Review[]
+  favorites     Favorite[]
+  notifications Notification[]
 
   @@map("users")
 }
 
 model Hotel {
-  id           Int      @id @default(autoincrement())
-  name         String   @db.VarChar(150)
-  city         String   @db.VarChar(100)
-  address      String   @db.Text
-  description  String?  @db.Text
-  rating       Decimal  @default(0.0) @db.Decimal(2, 1)
-  thumbnailUrl String?  @map("thumbnail_url") @db.VarChar(255)
-  createdAt    DateTime @default(now()) @map("created_at")
+  id           Int        @id @default(autoincrement())
+  name         String     @db.VarChar(150)
+  city         String     @db.VarChar(100)
+  address      String     @db.Text
+  description  String?    @db.Text
+  rating       Decimal    @default(0.0) @db.Decimal(2, 1)
+  thumbnailUrl String?    @map("thumbnail_url") @db.VarChar(255)
+  createdAt    DateTime   @default(now()) @map("created_at")
 
   rooms        Room[]
   reviews      Review[]
+  favorites    Favorite[]
 
   @@index([city])
   @@map("hotels")
@@ -125,4 +128,34 @@ model Review {
 
   @@index([hotelId])
   @@map("reviews")
+}
+
+model Favorite {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  hotelId   Int      @map("hotel_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hotel     Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, hotelId])
+  @@index([userId])
+  @@index([hotelId])
+  @@map("favorites")
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  title     String   @db.VarChar(200)
+  message   String   @db.Text
+  type      String   @default("general") @db.VarChar(50)
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
 }

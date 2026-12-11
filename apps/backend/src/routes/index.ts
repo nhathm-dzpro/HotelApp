@@ -7,6 +7,8 @@ import bookingRoutes from './booking.routes';
 import userRoutes from './user.routes';
 import destinationRoutes from './destination.routes';
 import reviewRoutes from './review.routes';
+import favoriteRoutes from './favorite.routes';
+import notificationRoutes from './notification.routes';
 
 const router = Router();
 
@@ -32,6 +34,8 @@ router.use('/hotels', hotelRoutes);
 router.use('/destinations', destinationRoutes);
 router.use('/bookings', bookingRoutes);
 router.use('/reviews', reviewRoutes);
+router.use('/favorites', favoriteRoutes);
+router.use('/notifications', notificationRoutes);
 router.use('/users', userRoutes);
 
 export default router;

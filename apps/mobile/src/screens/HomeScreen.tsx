@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert,
   FlatList,
   Image,
   ImageBackground,
@@ -12,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
+import { CompositeNavigationProp, useFocusEffect, useNavigation } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Destination, Hotel } from '@hotel-booking/shared';
@@ -22,6 +21,8 @@ import { HotelCard } from '../components/HotelCard';
 import { Loading } from '../components/Loading';
 import { useAuth } from '../hooks/useAuth';
 import { hotelService } from '../services/hotel.service';
+import { useFavoriteStore } from '../store/favoriteStore';
+import { useNotificationStore } from '../store/notificationStore';
 import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
 
 type HomeNavProp = CompositeNavigationProp<
@@ -35,10 +36,11 @@ const PROMO_BANNER_URL =
 export function HomeScreen() {
   const navigation = useNavigation<HomeNavProp>();
   const { user } = useAuth();
+  const { favoriteMap, fetchFavorites, toggleFavorite } = useFavoriteStore();
+  const { unreadCount, fetchNotifications } = useNotificationStore();
 
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [hotels, setHotels] = useState<Hotel[]>([]);
-  const [favorites, setFavorites] = useState<Record<number, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -47,6 +49,8 @@ export function HomeScreen() {
       const [destRes, hotelRes] = await Promise.all([
         hotelService.getDestinations(),
         hotelService.getHotels({ limit: 10 }),
+        fetchFavorites(),
+        fetchNotifications(),
       ]);
       setDestinations(destRes);
       setHotels(hotelRes.items);
@@ -56,19 +60,22 @@ export function HomeScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [fetchFavorites, fetchNotifications]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
+  useFocusEffect(
+    useCallback(() => {
+      void fetchFavorites();
+      void fetchNotifications();
+    }, [fetchFavorites, fetchNotifications]),
+  );
+
   const handleRefresh = () => {
     setRefreshing(true);
     void loadData();
-  };
-
-  const toggleFavorite = (hotelId: number) => {
-    setFavorites((prev) => ({ ...prev, [hotelId]: !prev[hotelId] }));
   };
 
   if (loading) {
@@ -99,9 +106,10 @@ export function HomeScreen() {
           <TouchableOpacity
             activeOpacity={0.75}
             style={styles.bellButton}
-            onPress={() => Alert.alert('Notifications', 'Chưa có thông báo mới.')}
+            onPress={() => navigation.navigate('Notifications')}
           >
             <Ionicons name="notifications-outline" size={21} color={COLORS.text} />
+            {unreadCount > 0 ? <View style={styles.bellBadgeDot} /> : null}
           </TouchableOpacity>
         </View>
 
@@ -189,8 +197,8 @@ export function HomeScreen() {
             <HotelCard
               key={hotel.id}
               hotel={hotel}
-              isFavorite={Boolean(favorites[hotel.id])}
-              onToggleFavorite={() => toggleFavorite(hotel.id)}
+              isFavorite={Boolean(favoriteMap[hotel.id])}
+              onToggleFavorite={() => void toggleFavorite(hotel.id)}
               onPress={() => navigation.navigate('HotelDetail', { hotelId: hotel.id })}
             />
           ))
@@ -234,7 +242,19 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
     ...SHADOWS.subtle,
+  },
+  bellBadgeDot: {
+    position: 'absolute',
+    top: 8,
+    right: 9,
+    width: 9,
+    height: 9,
+    borderRadius: BORDER_RADIUS.full,
+    backgroundColor: COLORS.error,
+    borderWidth: 1.5,
+    borderColor: COLORS.surface,
   },
   searchBar: {
     height: 48,

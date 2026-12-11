@@ -11,8 +11,10 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import { MainTabParamList } from '../navigation/types';
+import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { ScreenWrapper } from '../components/ScreenWrapper';
 import { Header } from '../components/Header';
 import { Input } from '../components/Input';
@@ -20,7 +22,10 @@ import { Button } from '../components/Button';
 import { useAuth } from '../hooks/useAuth';
 import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
 
-type Props = BottomTabScreenProps<MainTabParamList, 'Profile'>;
+type ProfileNavProp = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'Profile'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
 
 interface MenuItemConfig {
   key: string;
@@ -37,7 +42,8 @@ function getInitials(name?: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function ProfileScreen({ navigation }: Props) {
+export function ProfileScreen() {
+  const navigation = useNavigation<ProfileNavProp>();
   const { user, isUpdatingProfile, fetchProfile, updateProfile, logout } = useAuth();
 
   const [editModalVisible, setEditModalVisible] = useState(false);
@@ -111,7 +117,7 @@ export function ProfileScreen({ navigation }: Props) {
       key: 'favorites',
       label: 'Favorites',
       icon: 'heart-outline',
-      onPress: () => handleComingSoon('Favorites'),
+      onPress: () => navigation.navigate('Favorites'),
     },
     {
       key: 'payments',
@@ -129,7 +135,7 @@ export function ProfileScreen({ navigation }: Props) {
       key: 'notifications',
       label: 'Notifications',
       icon: 'notifications-outline',
-      onPress: () => handleComingSoon('Notifications'),
+      onPress: () => navigation.navigate('Notifications'),
     },
     {
       key: 'help',

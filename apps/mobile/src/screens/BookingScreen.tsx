@@ -19,6 +19,8 @@ import { Button } from '../components/Button';
 import { Loading } from '../components/Loading';
 import { hotelService } from '../services/hotel.service';
 import { BookingApiError, useBookingStore } from '../store/bookingStore';
+import { useNotificationStore } from '../store/notificationStore';
+import { sendLocalBookingNotification } from '../utils/notifications';
 import { useAuth } from '../hooks/useAuth';
 import {
   addDaysIso,
@@ -55,6 +57,7 @@ export function BookingScreen({ route, navigation }: Props) {
   const { logout } = useAuth();
   const createBooking = useBookingStore((s) => s.createBooking);
   const isSubmitting = useBookingStore((s) => s.isLoading);
+  const fetchNotifications = useNotificationStore((s) => s.fetchNotifications);
 
   const [hotel, setHotel] = useState<HotelDetail | null>(null);
   const [loadingHotel, setLoadingHotel] = useState(true);
@@ -159,10 +162,19 @@ export function BookingScreen({ route, navigation }: Props) {
         paymentMethod: 'cash',
       });
 
+      const resolvedHotelName = booking.hotelName || hotel.name;
+      void sendLocalBookingNotification({
+        bookingCode: booking.bookingCode,
+        hotelName: resolvedHotelName,
+        checkIn: booking.checkIn,
+        checkOut: booking.checkOut,
+      });
+      void fetchNotifications();
+
       navigation.replace('BookingConfirmed', {
         bookingId: booking.id,
         bookingCode: booking.bookingCode,
-        hotelName: booking.hotelName || hotel.name,
+        hotelName: resolvedHotelName,
         checkIn: booking.checkIn,
         checkOut: booking.checkOut,
         totalPrice: booking.totalPrice,

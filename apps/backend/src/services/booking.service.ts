@@ -144,7 +144,7 @@ export async function createBooking(
 
     const totalPrice = Number(room.price) * nights;
 
-    return tx.booking.create({
+    const booking = await tx.booking.create({
       data: {
         userId,
         roomId: room.id,
@@ -163,6 +163,18 @@ export async function createBooking(
       },
       include: bookingInclude,
     });
+
+    const hotelName = booking.room?.hotel.name ?? 'khách sạn';
+    await tx.notification.create({
+      data: {
+        userId,
+        title: 'Đặt phòng thành công!',
+        message: `Đơn đặt phòng ${formatBookingCode(booking.id)} tại ${hotelName} (${input.checkIn} → ${input.checkOut}) đã được xác nhận.`,
+        type: 'booking_confirmed',
+      },
+    });
+
+    return booking;
   });
 
   return mapBooking(created);
@@ -253,11 +265,23 @@ export async function cancelBooking(userId: number, bookingId: number): Promise<
       });
     }
 
-    return tx.booking.update({
+    const cancelled = await tx.booking.update({
       where: { id: existing.id },
       data: { status: PrismaBookingStatus.cancelled },
       include: bookingInclude,
     });
+
+    const hotelName = cancelled.room?.hotel.name ?? 'khách sạn';
+    await tx.notification.create({
+      data: {
+        userId,
+        title: 'Đã hủy đặt phòng',
+        message: `Đơn đặt phòng ${formatBookingCode(cancelled.id)} tại ${hotelName} đã được hủy thành công.`,
+        type: 'booking_cancelled',
+      },
+    });
+
+    return cancelled;
   });
 
   const userReviews = await prisma.review.findMany({

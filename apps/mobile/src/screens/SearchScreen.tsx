@@ -27,6 +27,7 @@ import { Button } from '../components/Button';
 import { HotelCard } from '../components/HotelCard';
 import { useDebounce } from '../hooks/useDebounce';
 import { hotelService } from '../services/hotel.service';
+import { useFavoriteStore } from '../store/favoriteStore';
 import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
 
 type SearchNavProp = CompositeNavigationProp<
@@ -68,7 +69,7 @@ export function SearchScreen() {
   const [draftSortBy, setDraftSortBy] = useState<SortOption>('rating');
 
   const [results, setResults] = useState<Hotel[]>([]);
-  const [favorites, setFavorites] = useState<Record<number, boolean>>({});
+  const { favoriteMap, toggleFavorite } = useFavoriteStore();
   const [loading, setLoading] = useState(false);
 
   const debouncedKeyword = useDebounce(keyword, 350);
@@ -134,10 +135,6 @@ export function SearchScreen() {
     setMinRating(undefined);
     setSelectedCity(undefined);
     setFilterModalVisible(false);
-  };
-
-  const toggleFavorite = (hotelId: number) => {
-    setFavorites((prev) => ({ ...prev, [hotelId]: !prev[hotelId] }));
   };
 
   return (
@@ -212,8 +209,8 @@ export function SearchScreen() {
           renderItem={({ item }) => (
             <HotelCard
               hotel={item}
-              isFavorite={Boolean(favorites[item.id])}
-              onToggleFavorite={() => toggleFavorite(item.id)}
+              isFavorite={Boolean(favoriteMap[item.id])}
+              onToggleFavorite={() => void toggleFavorite(item.id)}
               onPress={() => navigation.navigate('HotelDetail', { hotelId: item.id })}
             />
           )}

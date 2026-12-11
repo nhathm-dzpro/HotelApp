@@ -24,4 +24,6 @@ export type RootStackParamList = {
     checkOut: string;
     totalPrice: number;
   };
+  Favorites: undefined;
+  Notifications: undefined;
 };
