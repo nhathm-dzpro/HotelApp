@@ -4,12 +4,21 @@ import { sendSuccess } from '../utils/apiResponse';
 
 export async function getHotels(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
+    const sortByQuery = req.query.sortBy as string | undefined;
+    const sortBy =
+      sortByQuery === 'price_asc' || sortByQuery === 'price_desc' || sortByQuery === 'rating'
+        ? sortByQuery
+        : undefined;
+
     const data = await hotelService.listHotels({
-      search: req.query.search as string | undefined,
+      keyword: (req.query.keyword as string | undefined) ?? (req.query.search as string | undefined),
       city: req.query.city as string | undefined,
-      minRating: req.query.minRating ? Number(req.query.minRating) : undefined,
-      page: req.query.page ? Number(req.query.page) : 1,
-      limit: req.query.limit ? Number(req.query.limit) : 10,
+      minRating: req.query.minRating !== undefined ? Number(req.query.minRating) : undefined,
+      minPrice: req.query.minPrice !== undefined ? Number(req.query.minPrice) : undefined,
+      maxPrice: req.query.maxPrice !== undefined ? Number(req.query.maxPrice) : undefined,
+      sortBy,
+      page: req.query.page !== undefined ? Number(req.query.page) : 1,
+      limit: req.query.limit !== undefined ? Number(req.query.limit) : 10,
     });
     sendSuccess(res, data, 'Lấy danh sách khách sạn thành công');
   } catch (err) {

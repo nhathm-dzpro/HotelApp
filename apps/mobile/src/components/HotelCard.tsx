@@ -2,7 +2,7 @@ import React from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Hotel } from '@hotel-booking/shared';
-import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
+import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
 import { formatCurrency } from '../utils/formatCurrency';
 
 interface HotelCardProps {
@@ -18,6 +18,8 @@ export function HotelCard({
   isFavorite = false,
   onToggleFavorite,
 }: HotelCardProps) {
+  const displayPrice = hotel.minPrice ?? hotel.pricePerNightFrom;
+
   return (
     <TouchableOpacity activeOpacity={0.88} style={styles.card} onPress={onPress}>
       {hotel.thumbnailUrl ? (
@@ -49,16 +51,16 @@ export function HotelCard({
         <View style={styles.ratingRow}>
           <Ionicons name="star" size={14} color={COLORS.star} />
           <Text style={styles.ratingText}>{hotel.rating.toFixed(1)}</Text>
-          <Text style={styles.cityText} numberOfLines={1}>
-            • {hotel.city}
+          <Text style={styles.reviewText} numberOfLines={1}>
+            ({hotel.reviewCount} reviews)
           </Text>
         </View>
 
         <View style={styles.bottomRow}>
-          {hotel.pricePerNightFrom !== undefined ? (
+          {displayPrice !== undefined ? (
             <Text style={styles.price}>
-              {formatCurrency(hotel.pricePerNightFrom)}
-              <Text style={styles.perNight}> / đêm</Text>
+              {formatCurrency(displayPrice)}
+              <Text style={styles.perNight}> / night</Text>
             </Text>
           ) : (
             <Text style={styles.perNight}>Xem giá phòng</Text>
@@ -74,7 +76,7 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     backgroundColor: COLORS.card,
-    borderRadius: RADII.lg,
+    borderRadius: BORDER_RADIUS.lg,
     padding: SPACING.sm + 2,
     marginBottom: SPACING.md,
     borderWidth: 1,
@@ -84,7 +86,7 @@ const styles = StyleSheet.create({
   image: {
     width: 96,
     height: 96,
-    borderRadius: RADII.md,
+    borderRadius: BORDER_RADIUS.md,
     backgroundColor: COLORS.secondary,
   },
   imagePlaceholder: {
@@ -118,7 +120,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.text,
   },
-  cityText: {
+  reviewText: {
     ...TYPOGRAPHY.caption,
     color: COLORS.textSecondary,
     flex: 1,

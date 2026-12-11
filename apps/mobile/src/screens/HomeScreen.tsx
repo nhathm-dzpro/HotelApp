@@ -1,68 +1,345 @@
-import React, { useEffect, useState } from 'react';
-import { FlatList, StyleSheet, Text } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Alert,
+  FlatList,
+  Image,
+  ImageBackground,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Hotel } from '@hotel-booking/shared';
-import { RootStackParamList } from '../navigation/types';
+import { Destination, Hotel } from '@hotel-booking/shared';
+import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { ScreenWrapper } from '../components/ScreenWrapper';
 import { HotelCard } from '../components/HotelCard';
 import { Loading } from '../components/Loading';
-import { HealthStatusBanner } from '../components/HealthStatusBanner';
-import { useHealthCheck } from '../hooks/useHealthCheck';
+import { useAuth } from '../hooks/useAuth';
 import { hotelService } from '../services/hotel.service';
-import { COLORS, SPACING, TYPOGRAPHY } from '../theme';
+import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
+
+type HomeNavProp = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'Home'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
+
+const PROMO_BANNER_URL =
+  'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1000&q=80';
 
 export function HomeScreen() {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const health = useHealthCheck();
-  const [hotels, setHotels] = useState<Hotel[]>([]);
-  const [loading, setLoading] = useState(true);
+  const navigation = useNavigation<HomeNavProp>();
+  const { user } = useAuth();
 
-  useEffect(() => {
-    hotelService
-      .getHotels({ limit: 10 })
-      .then((res) => setHotels(res.items))
-      .catch(() => setHotels([]))
-      .finally(() => setLoading(false));
+  const [destinations, setDestinations] = useState<Destination[]>([]);
+  const [hotels, setHotels] = useState<Hotel[]>([]);
+  const [favorites, setFavorites] = useState<Record<number, boolean>>({});
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadData = useCallback(async () => {
+    try {
+      const [destRes, hotelRes] = await Promise.all([
+        hotelService.getDestinations(),
+        hotelService.getHotels({ limit: 10 }),
+      ]);
+      setDestinations(destRes);
+      setHotels(hotelRes.items);
+    } catch {
+      // Keep previous data on network failure
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
-  if (loading) return <Loading message="Đang tải danh sách khách sạn..." />;
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    void loadData();
+  };
+
+  const toggleFavorite = (hotelId: number) => {
+    setFavorites((prev) => ({ ...prev, [hotelId]: !prev[hotelId] }));
+  };
+
+  if (loading) {
+    return <Loading message="Đang tải danh sách khách sạn..." />;
+  }
 
   return (
     <ScreenWrapper>
-      <Text style={styles.heading}>Khám phá khách sạn</Text>
-      <HealthStatusBanner
-        status={health.status}
-        detail={health.detail}
-        apiUrl={health.apiUrl}
-        onRetry={health.retry}
-      />
-      <FlatList
-        data={hotels}
-        keyExtractor={(item) => String(item.id)}
-        renderItem={({ item }) => (
-          <HotelCard
-            hotel={item}
-            onPress={() => navigation.navigate('HotelDetail', { hotelId: item.id })}
-          />
-        )}
+      <ScrollView
         showsVerticalScrollIndicator={false}
-        ListEmptyComponent={<Text style={styles.empty}>Chưa có khách sạn nào.</Text>}
-      />
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={COLORS.primary}
+          />
+        }
+      >
+        {/* Top Greeting Header */}
+        <View style={styles.headerRow}>
+          <View style={styles.greetingBlock}>
+            <Text style={styles.helloText}>
+              Hello{user?.fullName ? `, ${user.fullName.split(' ')[0]}` : ','}
+            </Text>
+            <Text style={styles.morningText}>Good morning!</Text>
+          </View>
+          <TouchableOpacity
+            activeOpacity={0.75}
+            style={styles.bellButton}
+            onPress={() => Alert.alert('Notifications', 'Chưa có thông báo mới.')}
+          >
+            <Ionicons name="notifications-outline" size={21} color={COLORS.text} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Rounded Search Trigger */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          style={styles.searchBar}
+          onPress={() => navigation.navigate('Search')}
+        >
+          <Ionicons name="search-outline" size={19} color={COLORS.placeholder} />
+          <Text style={styles.searchPlaceholder}>Search hotels, destinations...</Text>
+        </TouchableOpacity>
+
+        {/* Promo Banner */}
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => navigation.navigate('Search')}
+          style={styles.promoWrapper}
+        >
+          <ImageBackground
+            source={{ uri: PROMO_BANNER_URL }}
+            style={styles.promoBanner}
+            imageStyle={styles.promoImage}
+            resizeMode="cover"
+          >
+            <View style={styles.promoOverlay}>
+              <View style={styles.promoTextBlock}>
+                <Text style={styles.promoTitle}>Discover{'\n'}Amazing Hotels</Text>
+                <Text style={styles.promoSubtitle}>Best deals. Better stays.</Text>
+              </View>
+              <View style={styles.promoArrowCircle}>
+                <Ionicons name="arrow-forward" size={18} color={COLORS.primary} />
+              </View>
+            </View>
+          </ImageBackground>
+        </TouchableOpacity>
+
+        {/* Popular Destinations */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Popular Destinations</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Search')}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={styles.seeAllText}>See all →</Text>
+          </TouchableOpacity>
+        </View>
+
+        <FlatList
+          data={destinations}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyExtractor={(item) => item.city}
+          contentContainerStyle={styles.destinationsList}
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={styles.destinationCard}
+              onPress={() => navigation.navigate('Search', { city: item.city })}
+            >
+              <Image source={{ uri: item.imageUrl }} style={styles.destinationImage} />
+              <Text style={styles.destinationName} numberOfLines={1}>
+                {item.city}
+              </Text>
+            </TouchableOpacity>
+          )}
+          ListEmptyComponent={
+            <Text style={styles.emptySmall}>Chưa có điểm đến nổi bật.</Text>
+          }
+        />
+
+        {/* Recommended Hotels */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Recommended Hotels</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Search')}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={styles.seeAllText}>See all →</Text>
+          </TouchableOpacity>
+        </View>
+
+        {hotels.length > 0 ? (
+          hotels.map((hotel) => (
+            <HotelCard
+              key={hotel.id}
+              hotel={hotel}
+              isFavorite={Boolean(favorites[hotel.id])}
+              onToggleFavorite={() => toggleFavorite(hotel.id)}
+              onPress={() => navigation.navigate('HotelDetail', { hotelId: hotel.id })}
+            />
+          ))
+        ) : (
+          <Text style={styles.emptyText}>Chưa có khách sạn nào.</Text>
+        )}
+      </ScrollView>
     </ScreenWrapper>
   );
 }
 
 const styles = StyleSheet.create({
-  heading: {
+  scrollContent: {
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.xxl,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.lg,
+  },
+  greetingBlock: {
+    flex: 1,
+  },
+  helloText: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.textSecondary,
+  },
+  morningText: {
     ...TYPOGRAPHY.h1,
     color: COLORS.text,
-    marginVertical: SPACING.md,
+    marginTop: 2,
   },
-  empty: {
+  bellButton: {
+    width: 42,
+    height: 42,
+    borderRadius: BORDER_RADIUS.full,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...SHADOWS.subtle,
+  },
+  searchBar: {
+    height: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    borderRadius: BORDER_RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: SPACING.md + 2,
+    gap: SPACING.sm + 2,
+    marginBottom: SPACING.lg,
+    ...SHADOWS.subtle,
+  },
+  searchPlaceholder: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.placeholder,
+    fontSize: 14,
+  },
+  promoWrapper: {
+    marginBottom: SPACING.xl,
+    borderRadius: BORDER_RADIUS.lg,
+    overflow: 'hidden',
+    ...SHADOWS.card,
+  },
+  promoBanner: {
+    height: 146,
+    width: '100%',
+  },
+  promoImage: {
+    borderRadius: BORDER_RADIUS.lg,
+  },
+  promoOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(18, 61, 122, 0.45)',
+    padding: SPACING.lg,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+  },
+  promoTextBlock: {
+    flex: 1,
+  },
+  promoTitle: {
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  promoSubtitle: {
+    marginTop: 4,
+    fontSize: 13,
+    color: 'rgba(255, 255, 255, 0.9)',
+  },
+  promoArrowCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: BORDER_RADIUS.full,
+    backgroundColor: COLORS.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.md,
+  },
+  sectionTitle: {
+    ...TYPOGRAPHY.h2,
+    color: COLORS.text,
+  },
+  seeAllText: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.accent,
+    fontWeight: '600',
+  },
+  destinationsList: {
+    paddingBottom: SPACING.lg,
+    gap: SPACING.md,
+  },
+  destinationCard: {
+    width: 102,
+    alignItems: 'center',
+  },
+  destinationImage: {
+    width: 102,
+    height: 102,
+    borderRadius: BORDER_RADIUS.lg,
+    backgroundColor: COLORS.secondary,
+    marginBottom: SPACING.sm - 2,
+  },
+  destinationName: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.text,
+    fontWeight: '600',
+  },
+  emptySmall: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.textSecondary,
+  },
+  emptyText: {
     ...TYPOGRAPHY.body,
     textAlign: 'center',
-    marginTop: SPACING.xxl,
+    marginTop: SPACING.xl,
     color: COLORS.textSecondary,
   },
 });

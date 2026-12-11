@@ -5,6 +5,7 @@ import authRoutes from './auth.routes';
 import hotelRoutes from './hotel.routes';
 import bookingRoutes from './booking.routes';
 import userRoutes from './user.routes';
+import destinationRoutes from './destination.routes';
 
 const router = Router();
 
@@ -27,6 +28,7 @@ router.get('/health', async (_req, res) => {
 
 router.use('/auth', authRoutes);
 router.use('/hotels', hotelRoutes);
+router.use('/destinations', destinationRoutes);
 router.use('/bookings', bookingRoutes);
 router.use('/users', userRoutes);
 

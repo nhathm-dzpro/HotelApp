@@ -1,5 +1,6 @@
 import {
   ApiResponse,
+  Destination,
   Hotel,
   HotelDetail,
   HotelSearchParams,
@@ -16,5 +17,10 @@ export const hotelService = {
   async getHotelDetail(id: number): Promise<HotelDetail> {
     const res = await apiClient.get<ApiResponse<HotelDetail>>(`/hotels/${id}`);
     return res.data.data!;
+  },
+
+  async getDestinations(): Promise<Destination[]> {
+    const res = await apiClient.get<ApiResponse<Destination[]>>('/destinations');
+    return res.data.data ?? [];
   },
 };

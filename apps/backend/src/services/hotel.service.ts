@@ -6,6 +6,7 @@ import {
   RoomImage as PrismaRoomImage,
 } from '@prisma/client';
 import {
+  Destination,
   Hotel,
   HotelDetail,
   HotelReview,
@@ -16,8 +17,25 @@ import {
 import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/error.middleware';
 
-type HotelWithMinRoomPrice = PrismaHotel & {
+const DEFAULT_AMENITIES = ['WiFi', 'Pool', 'Spa', 'Restaurant', 'Parking'];
+
+const FEATURED_DESTINATION_IMAGES: Record<string, string> = {
+  'Đà Nẵng': 'https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?w=600&q=80',
+  'Da Nang': 'https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?w=600&q=80',
+  'Phú Quốc': 'https://images.unsplash.com/photo-1589394815804-964ed0be2eb5?w=600&q=80',
+  'Phu Quoc': 'https://images.unsplash.com/photo-1589394815804-964ed0be2eb5?w=600&q=80',
+  'Nha Trang': 'https://images.unsplash.com/photo-1573790387438-4da905039392?w=600&q=80',
+  'Hà Nội': 'https://images.unsplash.com/photo-1555921015-5532091f6026?w=600&q=80',
+  'Ha Noi': 'https://images.unsplash.com/photo-1555921015-5532091f6026?w=600&q=80',
+  'TP. Hồ Chí Minh': 'https://images.unsplash.com/photo-1583417319070-4a69db38a482?w=600&q=80',
+};
+
+const FALLBACK_DESTINATION_IMAGE =
+  'https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=600&q=80';
+
+type HotelWithListMeta = PrismaHotel & {
   rooms?: { price: Prisma.Decimal }[];
+  _count?: { reviews: number };
 };
 
 type RoomWithImages = PrismaRoom & {
@@ -28,9 +46,9 @@ type ReviewWithUser = PrismaReview & {
   user: { fullName: string };
 };
 
-function mapHotel(record: HotelWithMinRoomPrice): Hotel {
+function mapHotel(record: HotelWithListMeta): Hotel {
   const prices = record.rooms?.map((r) => Number(r.price)) ?? [];
-  const pricePerNightFrom = prices.length > 0 ? Math.min(...prices) : undefined;
+  const minPrice = prices.length > 0 ? Math.min(...prices) : undefined;
 
   return {
     id: record.id,
@@ -39,8 +57,10 @@ function mapHotel(record: HotelWithMinRoomPrice): Hotel {
     address: record.address,
     description: record.description,
     rating: Number(record.rating),
+    reviewCount: record._count?.reviews ?? 0,
     thumbnailUrl: record.thumbnailUrl,
-    pricePerNightFrom,
+    minPrice,
+    pricePerNightFrom: minPrice,
     createdAt: record.createdAt.toISOString(),
   };
 }
@@ -79,19 +99,35 @@ export async function listHotels(params: HotelSearchParams): Promise<PaginatedRe
   const skip = (page - 1) * limit;
 
   const where: Prisma.HotelWhereInput = {};
+  const keyword = (params.keyword ?? params.search)?.trim();
 
-  if (params.search) {
+  if (keyword) {
     where.OR = [
-      { name: { contains: params.search } },
-      { city: { contains: params.search } },
-      { address: { contains: params.search } },
+      { name: { contains: keyword } },
+      { city: { contains: keyword } },
+      { address: { contains: keyword } },
     ];
   }
-  if (params.city) {
-    where.city = params.city;
+
+  if (params.city && params.city.trim()) {
+    where.city = { contains: params.city.trim() };
   }
-  if (params.minRating !== undefined) {
+
+  if (params.minRating !== undefined && !Number.isNaN(params.minRating)) {
     where.rating = { gte: Number(params.minRating) };
+  }
+
+  const hasMinPrice = params.minPrice !== undefined && !Number.isNaN(params.minPrice);
+  const hasMaxPrice = params.maxPrice !== undefined && !Number.isNaN(params.maxPrice);
+  if (hasMinPrice || hasMaxPrice) {
+    where.rooms = {
+      some: {
+        price: {
+          ...(hasMinPrice ? { gte: Number(params.minPrice) } : {}),
+          ...(hasMaxPrice ? { lte: Number(params.maxPrice) } : {}),
+        },
+      },
+    };
   }
 
   const [total, records] = await Promise.all([
@@ -99,9 +135,8 @@ export async function listHotels(params: HotelSearchParams): Promise<PaginatedRe
     prisma.hotel.findMany({
       where,
       include: {
-        rooms: {
-          select: { price: true },
-        },
+        rooms: { select: { price: true } },
+        _count: { select: { reviews: true } },
       },
       orderBy: [{ rating: 'desc' }, { id: 'desc' }],
       take: limit,
@@ -109,8 +144,16 @@ export async function listHotels(params: HotelSearchParams): Promise<PaginatedRe
     }),
   ]);
 
+  let items = records.map(mapHotel);
+
+  if (params.sortBy === 'price_asc') {
+    items = items.sort((a, b) => (a.minPrice ?? Infinity) - (b.minPrice ?? Infinity));
+  } else if (params.sortBy === 'price_desc') {
+    items = items.sort((a, b) => (b.minPrice ?? 0) - (a.minPrice ?? 0));
+  }
+
   return {
-    items: records.map(mapHotel),
+    items,
     pagination: {
       page,
       limit,
@@ -121,6 +164,10 @@ export async function listHotels(params: HotelSearchParams): Promise<PaginatedRe
 }
 
 export async function getHotelById(hotelId: number): Promise<HotelDetail> {
+  if (!Number.isInteger(hotelId) || hotelId <= 0) {
+    throw new AppError('ID khách sạn không hợp lệ', 400);
+  }
+
   const record = await prisma.hotel.findUnique({
     where: { id: hotelId },
     include: {
@@ -132,6 +179,7 @@ export async function getHotelById(hotelId: number): Promise<HotelDetail> {
         include: { user: { select: { fullName: true } } },
         orderBy: { createdAt: 'desc' },
       },
+      _count: { select: { reviews: true } },
     },
   });
 
@@ -139,9 +187,53 @@ export async function getHotelById(hotelId: number): Promise<HotelDetail> {
     throw new AppError('Không tìm thấy khách sạn', 404);
   }
 
+  const imageSet = new Set<string>();
+  if (record.thumbnailUrl) {
+    imageSet.add(record.thumbnailUrl);
+  }
+  for (const room of record.rooms) {
+    for (const img of room.images) {
+      if (img.imageUrl) {
+        imageSet.add(img.imageUrl);
+      }
+    }
+  }
+
   return {
     ...mapHotel(record),
+    images: Array.from(imageSet),
+    amenities: DEFAULT_AMENITIES,
     rooms: record.rooms.map(mapRoom),
     reviews: record.reviews.map(mapReview),
   };
+}
+
+export async function listDestinations(): Promise<Destination[]> {
+  const hotels = await prisma.hotel.findMany({
+    select: {
+      city: true,
+      thumbnailUrl: true,
+    },
+    orderBy: { rating: 'desc' },
+  });
+
+  const cityMap = new Map<string, Destination>();
+
+  for (const hotel of hotels) {
+    const existing = cityMap.get(hotel.city);
+    if (existing) {
+      existing.hotelCount += 1;
+    } else {
+      cityMap.set(hotel.city, {
+        city: hotel.city,
+        imageUrl:
+          FEATURED_DESTINATION_IMAGES[hotel.city] ??
+          hotel.thumbnailUrl ??
+          FALLBACK_DESTINATION_IMAGE,
+        hotelCount: 1,
+      });
+    }
+  }
+
+  return Array.from(cityMap.values());
 }
