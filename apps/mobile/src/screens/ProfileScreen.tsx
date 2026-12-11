@@ -1,6 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,8 +15,10 @@ import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { MainTabParamList } from '../navigation/types';
 import { ScreenWrapper } from '../components/ScreenWrapper';
 import { Header } from '../components/Header';
+import { Input } from '../components/Input';
+import { Button } from '../components/Button';
 import { useAuth } from '../hooks/useAuth';
-import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
+import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
 
 type Props = BottomTabScreenProps<MainTabParamList, 'Profile'>;
 
@@ -33,11 +38,50 @@ function getInitials(name?: string): string {
 }
 
 export function ProfileScreen({ navigation }: Props) {
-  const { user, fetchProfile, logout } = useAuth();
+  const { user, isUpdatingProfile, fetchProfile, updateProfile, logout } = useAuth();
+
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [formError, setFormError] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     void fetchProfile();
   }, [fetchProfile]);
+
+  const openEditModal = () => {
+    setFullName(user?.fullName ?? '');
+    setPhone(user?.phone ?? '');
+    setFormError(undefined);
+    setEditModalVisible(true);
+  };
+
+  const handleSaveProfile = async () => {
+    const trimmedName = fullName.trim();
+    const trimmedPhone = phone.trim();
+
+    if (trimmedName.length < 2) {
+      setFormError('Họ tên phải có ít nhất 2 ký tự.');
+      return;
+    }
+    if (trimmedPhone && !/^[0-9+\-\s]{9,15}$/.test(trimmedPhone)) {
+      setFormError('Số điện thoại không hợp lệ (9–15 chữ số).');
+      return;
+    }
+
+    setFormError(undefined);
+    try {
+      await updateProfile({
+        fullName: trimmedName,
+        phone: trimmedPhone,
+      });
+      setEditModalVisible(false);
+      Alert.alert('Thành công', 'Thông tin cá nhân đã được cập nhật.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Cập nhật hồ sơ thất bại.';
+      setFormError(message);
+    }
+  };
 
   const handleComingSoon = (title: string) => {
     Alert.alert(title, 'Tính năng đang được phát triển trong giai đoạn tiếp theo.');
@@ -118,11 +162,12 @@ export function ProfileScreen({ navigation }: Props) {
 
           <Text style={styles.userName}>{user?.fullName || 'Guest User'}</Text>
           <Text style={styles.userEmail}>{user?.email || '—'}</Text>
+          {user?.phone ? <Text style={styles.userPhone}>{user.phone}</Text> : null}
 
           <TouchableOpacity
             activeOpacity={0.8}
             style={styles.editButton}
-            onPress={() => handleComingSoon('Edit Profile')}
+            onPress={openEditModal}
           >
             <Text style={styles.editButtonText}>Edit Profile</Text>
           </TouchableOpacity>
@@ -155,6 +200,60 @@ export function ProfileScreen({ navigation }: Props) {
           })}
         </View>
       </ScrollView>
+
+      {/* Edit Profile Bottom-Sheet Modal */}
+      <Modal
+        visible={editModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Edit Profile</Text>
+              <TouchableOpacity
+                onPress={() => setEditModalVisible(false)}
+                disabled={isUpdatingProfile}
+              >
+                <Ionicons name="close" size={22} color={COLORS.text} />
+              </TouchableOpacity>
+            </View>
+
+            {formError ? <Text style={styles.errorBanner}>{formError}</Text> : null}
+
+            <Input
+              label="Full Name"
+              leftIcon="person-outline"
+              value={fullName}
+              onChangeText={setFullName}
+              placeholder="Nguyen Van A"
+            />
+            <Input
+              label="Phone Number"
+              leftIcon="call-outline"
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+              placeholder="0901234567"
+            />
+
+            <View style={styles.emailReadOnly}>
+              <Text style={styles.emailReadOnlyLabel}>Email</Text>
+              <Text style={styles.emailReadOnlyValue}>{user?.email || '—'}</Text>
+            </View>
+
+            <Button
+              title="Save Changes"
+              onPress={handleSaveProfile}
+              loading={isUpdatingProfile}
+            />
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </ScreenWrapper>
   );
 }
@@ -170,7 +269,7 @@ const styles = StyleSheet.create({
   avatar: {
     width: 86,
     height: 86,
-    borderRadius: RADII.pill,
+    borderRadius: BORDER_RADIUS.full,
     backgroundColor: COLORS.secondary,
     borderWidth: 2,
     borderColor: COLORS.surface,
@@ -193,12 +292,17 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginTop: 2,
   },
+  userPhone: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
   editButton: {
     marginTop: SPACING.md,
     backgroundColor: COLORS.secondary,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.sm,
-    borderRadius: RADII.pill,
+    borderRadius: BORDER_RADIUS.full,
   },
   editButtonText: {
     ...TYPOGRAPHY.caption,
@@ -208,7 +312,7 @@ const styles = StyleSheet.create({
   menuCard: {
     marginTop: SPACING.md,
     backgroundColor: COLORS.card,
-    borderRadius: RADII.lg,
+    borderRadius: BORDER_RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
     overflow: 'hidden',
@@ -232,5 +336,60 @@ const styles = StyleSheet.create({
   },
   menuLabel: {
     ...TYPOGRAPHY.bodyMedium,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(23, 32, 51, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: BORDER_RADIUS.sheet,
+    borderTopRightRadius: BORDER_RADIUS.sheet,
+    padding: SPACING.xxl,
+    paddingBottom: SPACING.xxxl,
+    ...SHADOWS.card,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.lg,
+  },
+  modalTitle: {
+    ...TYPOGRAPHY.h2,
+    color: COLORS.text,
+  },
+  errorBanner: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.error,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: BORDER_RADIUS.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  emailReadOnly: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: COLORS.background,
+    borderRadius: BORDER_RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    marginBottom: SPACING.xl,
+  },
+  emailReadOnlyLabel: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+  },
+  emailReadOnlyValue: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
   },
 });

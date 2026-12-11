@@ -1,4 +1,11 @@
-import { ApiResponse, AuthResponse, LoginInput, RegisterInput, User } from '@hotel-booking/shared';
+import {
+  ApiResponse,
+  AuthResponse,
+  LoginInput,
+  RegisterInput,
+  UpdateProfileRequest,
+  User,
+} from '@hotel-booking/shared';
 import { apiClient } from './api';
 
 export const authService = {
@@ -14,6 +21,11 @@ export const authService = {
 
   async getProfile(): Promise<User> {
     const res = await apiClient.get<ApiResponse<User>>('/users/me');
+    return res.data.data!;
+  },
+
+  async updateProfile(payload: UpdateProfileRequest): Promise<User> {
+    const res = await apiClient.patch<ApiResponse<User>>('/users/me', payload);
     return res.data.data!;
   },
 };

@@ -11,3 +11,17 @@ export async function getProfile(req: Request, res: Response, next: NextFunction
     next(err);
   }
 }
+
+export async function updateProfile(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = req.user!.userId;
+    const user = await authService.updateUserProfile(userId, req.body);
+    sendSuccess(res, user, 'Cập nhật thông tin cá nhân thành công');
+  } catch (err) {
+    next(err);
+  }
+}

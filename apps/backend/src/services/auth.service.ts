@@ -1,5 +1,11 @@
 import { User as PrismaUser } from '@prisma/client';
-import { AuthResponse, LoginInput, RegisterInput, User } from '@hotel-booking/shared';
+import {
+  AuthResponse,
+  LoginInput,
+  RegisterInput,
+  UpdateProfileRequest,
+  User,
+} from '@hotel-booking/shared';
 import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/error.middleware';
 import { comparePassword, hashPassword } from '../utils/password';
@@ -73,4 +79,18 @@ export async function getUserById(userId: number): Promise<User> {
     throw new AppError('Không tìm thấy người dùng', 404);
   }
   return mapUser(record);
+}
+
+export async function updateUserProfile(
+  userId: number,
+  input: UpdateProfileRequest,
+): Promise<User> {
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      fullName: input.fullName,
+      phone: input.phone ? input.phone : null,
+    },
+  });
+  return mapUser(updated);
 }

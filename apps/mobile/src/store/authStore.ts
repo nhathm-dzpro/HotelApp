@@ -1,6 +1,12 @@
 import axios from 'axios';
 import { create } from 'zustand';
-import { ApiResponse, LoginInput, RegisterInput, User } from '@hotel-booking/shared';
+import {
+  ApiResponse,
+  LoginInput,
+  RegisterInput,
+  UpdateProfileRequest,
+  User,
+} from '@hotel-booking/shared';
 import { authService } from '../services/auth.service';
 import { CONFIG } from '../constants/config';
 import { storage } from '../utils/storage';
@@ -23,8 +29,10 @@ interface AuthState {
   isAuthenticated: boolean;
   isHydrated: boolean;
   isLoading: boolean;
+  isUpdatingProfile: boolean;
   hydrate: () => Promise<void>;
   fetchProfile: () => Promise<User | null>;
+  updateProfile: (input: UpdateProfileRequest) => Promise<User>;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
@@ -36,6 +44,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   isHydrated: false,
   isLoading: false,
+  isUpdatingProfile: false,
 
   hydrate: async () => {
     try {
@@ -67,6 +76,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         await get().logout();
       }
       return null;
+    }
+  },
+
+  updateProfile: async (input) => {
+    set({ isUpdatingProfile: true });
+    try {
+      const user = await authService.updateProfile(input);
+      await storage.setItem(CONFIG.STORAGE_KEYS.USER_DATA, JSON.stringify(user));
+      set({ user, isUpdatingProfile: false });
+      return user;
+    } catch (error) {
+      set({ isUpdatingProfile: false });
+      throw new Error(extractErrorMessage(error, 'Cập nhật hồ sơ thất bại'));
     }
   },
 
