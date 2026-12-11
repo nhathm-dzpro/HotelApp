@@ -7,11 +7,14 @@ import { RootStackParamList } from '../navigation/types';
 import { ScreenWrapper } from '../components/ScreenWrapper';
 import { HotelCard } from '../components/HotelCard';
 import { Loading } from '../components/Loading';
+import { HealthStatusBanner } from '../components/HealthStatusBanner';
+import { useHealthCheck } from '../hooks/useHealthCheck';
 import { hotelService } from '../services/hotel.service';
-import { COLORS } from '../constants/colors';
+import { COLORS, SPACING, TYPOGRAPHY } from '../theme';
 
 export function HomeScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const health = useHealthCheck();
   const [hotels, setHotels] = useState<Hotel[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -28,6 +31,12 @@ export function HomeScreen() {
   return (
     <ScreenWrapper>
       <Text style={styles.heading}>Khám phá khách sạn</Text>
+      <HealthStatusBanner
+        status={health.status}
+        detail={health.detail}
+        apiUrl={health.apiUrl}
+        onRetry={health.retry}
+      />
       <FlatList
         data={hotels}
         keyExtractor={(item) => String(item.id)}
@@ -46,14 +55,14 @@ export function HomeScreen() {
 
 const styles = StyleSheet.create({
   heading: {
-    fontSize: 22,
-    fontWeight: '700',
+    ...TYPOGRAPHY.h1,
     color: COLORS.text,
-    marginVertical: 12,
+    marginVertical: SPACING.md,
   },
   empty: {
+    ...TYPOGRAPHY.body,
     textAlign: 'center',
-    marginTop: 40,
+    marginTop: SPACING.xxl,
     color: COLORS.textSecondary,
   },
 });

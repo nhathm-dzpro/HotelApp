@@ -1,25 +1,19 @@
-import React, { createContext, useContext, useState } from 'react';
-import { COLORS } from '../constants/colors';
+import React, { createContext, useContext } from 'react';
+import { AppTheme, theme } from '../theme';
 
 interface ThemeContextValue {
-  isDark: boolean;
-  colors: typeof COLORS;
-  toggleTheme: () => void;
+  theme: AppTheme;
+  colors: AppTheme['colors'];
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  isDark: false,
-  colors: COLORS,
-  toggleTheme: () => {},
+  theme,
+  colors: theme.colors,
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [isDark, setIsDark] = useState(false);
-
-  const toggleTheme = () => setIsDark((prev) => !prev);
-
   return (
-    <ThemeContext.Provider value={{ isDark, colors: COLORS, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme, colors: theme.colors }}>
       {children}
     </ThemeContext.Provider>
   );

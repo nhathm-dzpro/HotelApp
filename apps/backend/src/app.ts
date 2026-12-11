@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import { env } from './config/env';
 import routes from './routes';
-import { errorMiddleware } from './middlewares/error.middleware';
+import { errorMiddleware, notFoundMiddleware } from './middlewares/error.middleware';
 
 const app = express();
 
@@ -16,6 +16,7 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use('/api/v1', routes);
 
+app.use(notFoundMiddleware);
 app.use(errorMiddleware);
 
 export default app;

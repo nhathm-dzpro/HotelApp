@@ -12,6 +12,6 @@
       "@hotel-booking/shared": ["../../packages/shared/src"]
     }
   },
-  "include": ["App.tsx", "src/**/*"],
+  "include": ["index.ts", "App.tsx", "src/**/*"],
   "exclude": ["node_modules"]
 }

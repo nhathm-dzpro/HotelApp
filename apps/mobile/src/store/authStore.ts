@@ -1,8 +1,21 @@
+import axios from 'axios';
 import { create } from 'zustand';
-import { LoginInput, RegisterInput, User } from '@hotel-booking/shared';
+import { ApiResponse, LoginInput, RegisterInput, User } from '@hotel-booking/shared';
 import { authService } from '../services/auth.service';
 import { CONFIG } from '../constants/config';
 import { storage } from '../utils/storage';
+
+function extractErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError<ApiResponse>(error)) {
+    const serverMsg = error.response?.data?.message;
+    if (serverMsg) return serverMsg;
+    if (error.message) return error.message;
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
 
 interface AuthState {
   user: User | null;
@@ -11,12 +24,13 @@ interface AuthState {
   isHydrated: boolean;
   isLoading: boolean;
   hydrate: () => Promise<void>;
+  fetchProfile: () => Promise<User | null>;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   accessToken: null,
   isAuthenticated: false,
@@ -42,6 +56,20 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isHydrated: true });
   },
 
+  fetchProfile: async () => {
+    try {
+      const user = await authService.getProfile();
+      await storage.setItem(CONFIG.STORAGE_KEYS.USER_DATA, JSON.stringify(user));
+      set({ user });
+      return user;
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 401) {
+        await get().logout();
+      }
+      return null;
+    }
+  },
+
   login: async (input) => {
     set({ isLoading: true });
     try {
@@ -51,7 +79,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ user, accessToken, isAuthenticated: true, isLoading: false });
     } catch (error) {
       set({ isLoading: false });
-      throw error;
+      throw new Error(extractErrorMessage(error, 'Đăng nhập thất bại'));
     }
   },
 
@@ -64,7 +92,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ user, accessToken, isAuthenticated: true, isLoading: false });
     } catch (error) {
       set({ isLoading: false });
-      throw error;
+      throw new Error(extractErrorMessage(error, 'Đăng ký thất bại'));
     }
   },
 

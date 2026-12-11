@@ -6,6 +6,7 @@ import { AuthNavigator } from './AuthNavigator';
 import { MainTabNavigator } from './MainTabNavigator';
 import { HotelDetailScreen } from '../screens/HotelDetailScreen';
 import { BookingScreen } from '../screens/BookingScreen';
+import { BookingConfirmedScreen } from '../screens/BookingConfirmedScreen';
 import { Loading } from '../components/Loading';
 import { useAuth } from '../hooks/useAuth';
 
@@ -15,7 +16,7 @@ export function AppNavigator() {
   const { isAuthenticated, isHydrated, hydrate } = useAuth();
 
   useEffect(() => {
-    hydrate();
+    void hydrate();
   }, [hydrate]);
 
   if (!isHydrated) {
@@ -25,22 +26,11 @@ export function AppNavigator() {
   return (
     <NavigationContainer>
       {isAuthenticated ? (
-        <Stack.Navigator>
-          <Stack.Screen
-            name="MainTabs"
-            component={MainTabNavigator}
-            options={{ headerShown: false }}
-          />
-          <Stack.Screen
-            name="HotelDetail"
-            component={HotelDetailScreen}
-            options={{ title: 'Chi tiết khách sạn' }}
-          />
-          <Stack.Screen
-            name="Booking"
-            component={BookingScreen}
-            options={{ title: 'Đặt phòng' }}
-          />
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="MainTabs" component={MainTabNavigator} />
+          <Stack.Screen name="HotelDetail" component={HotelDetailScreen} />
+          <Stack.Screen name="Booking" component={BookingScreen} />
+          <Stack.Screen name="BookingConfirmed" component={BookingConfirmedScreen} />
         </Stack.Navigator>
       ) : (
         <AuthNavigator />

@@ -6,12 +6,12 @@ import {
   TouchableOpacity,
   TouchableOpacityProps,
 } from 'react-native';
-import { COLORS } from '../constants/colors';
+import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/theme';
 
 interface ButtonProps extends TouchableOpacityProps {
   title: string;
   loading?: boolean;
-  variant?: 'primary' | 'outline' | 'danger';
+  variant?: 'primary' | 'outline' | 'ghost' | 'danger';
 }
 
 export function Button({
@@ -23,20 +23,28 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const isOutline = variant === 'outline';
-  const bgColor =
-    variant === 'danger'
-      ? COLORS.danger
-      : isOutline
-        ? 'transparent'
-        : COLORS.primary;
+  const isGhost = variant === 'ghost';
+  const isDanger = variant === 'danger';
+
+  const backgroundColor = isDanger
+    ? COLORS.error
+    : isOutline || isGhost
+      ? 'transparent'
+      : COLORS.primary;
+
+  const textColor = isOutline
+    ? COLORS.primary
+    : isGhost
+      ? COLORS.accent
+      : COLORS.white;
 
   return (
     <TouchableOpacity
-      activeOpacity={0.8}
+      activeOpacity={0.82}
       disabled={disabled || loading}
       style={[
         styles.button,
-        { backgroundColor: bgColor },
+        { backgroundColor },
         isOutline && styles.outline,
         (disabled || loading) && styles.disabled,
         style,
@@ -44,9 +52,9 @@ export function Button({
       {...rest}
     >
       {loading ? (
-        <ActivityIndicator color={isOutline ? COLORS.primary : COLORS.white} />
+        <ActivityIndicator color={textColor} />
       ) : (
-        <Text style={[styles.text, isOutline && styles.outlineText]}>{title}</Text>
+        <Text style={[styles.text, { color: textColor }]}>{title}</Text>
       )}
     </TouchableOpacity>
   );
@@ -55,24 +63,19 @@ export function Button({
 const styles = StyleSheet.create({
   button: {
     height: 48,
-    borderRadius: 10,
+    borderRadius: RADII.md,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: SPACING.lg,
   },
   outline: {
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: COLORS.primary,
   },
   disabled: {
     opacity: 0.6,
   },
   text: {
-    color: COLORS.white,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  outlineText: {
-    color: COLORS.primary,
+    ...TYPOGRAPHY.button,
   },
 });

@@ -4,6 +4,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { HotelDetail } from '@hotel-booking/shared';
 import { RootStackParamList } from '../navigation/types';
 import { ScreenWrapper } from '../components/ScreenWrapper';
+import { Header } from '../components/Header';
 import { Loading } from '../components/Loading';
 import { Button } from '../components/Button';
 import { hotelService } from '../services/hotel.service';
@@ -36,6 +37,7 @@ export function HotelDetailScreen({ route, navigation }: Props) {
 
   return (
     <ScreenWrapper>
+      <Header title={hotel.name} onBack={() => navigation.goBack()} />
       <ScrollView showsVerticalScrollIndicator={false}>
         {hotel.thumbnailUrl ? (
           <Image source={{ uri: hotel.thumbnailUrl }} style={styles.hero} />

@@ -1,14 +1,28 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  ImageBackground,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthStackParamList } from '../navigation/types';
-import { ScreenWrapper } from '../components/ScreenWrapper';
 import { Input } from '../components/Input';
 import { Button } from '../components/Button';
 import { useAuth } from '../hooks/useAuth';
-import { COLORS } from '../constants/colors';
+import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/theme';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Register'>;
+
+const RESORT_BANNER_URL =
+  'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=1000&q=80';
 
 export function RegisterScreen({ navigation }: Props) {
   const { register, isLoading } = useAuth();
@@ -16,78 +30,214 @@ export function RegisterScreen({ navigation }: Props) {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleRegister = async () => {
+    setErrorMessage(null);
+    if (!fullName.trim() || !email.trim() || !password) {
+      setErrorMessage('Vui lòng nhập đầy đủ họ tên, email và mật khẩu');
+      return;
+    }
+
     try {
-      await register({ fullName, email, phone, password });
+      await register({
+        fullName: fullName.trim(),
+        email: email.trim(),
+        phone: phone.trim() || undefined,
+        password,
+      });
     } catch (err) {
-      Alert.alert('Đăng ký thất bại', (err as Error).message || 'Vui lòng thử lại');
+      const message = err instanceof Error ? err.message : 'Đăng ký thất bại';
+      setErrorMessage(message);
+      Alert.alert('Đăng ký thất bại', message);
     }
   };
 
   return (
-    <ScreenWrapper style={styles.container}>
-      <Text style={styles.title}>Tạo tài khoản</Text>
-      <Text style={styles.subtitle}>Khám phá hàng trăm khách sạn với giá tốt nhất</Text>
+    <SafeAreaView style={styles.safeArea} edges={['bottom']}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          bounces={false}
+          showsVerticalScrollIndicator={false}
+        >
+          <ImageBackground
+            source={{ uri: RESORT_BANNER_URL }}
+            style={styles.banner}
+            resizeMode="cover"
+          >
+            <View style={styles.bannerOverlay}>
+              <TouchableOpacity
+                onPress={() => navigation.goBack()}
+                style={styles.backBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="arrow-back" size={22} color={COLORS.white} />
+              </TouchableOpacity>
+              <Text style={styles.brandTitle}>HotelBooking</Text>
+              <Text style={styles.brandSubtitle}>Your perfect stay awaits</Text>
+            </View>
+          </ImageBackground>
 
-      <View style={styles.form}>
-        <Input label="Họ và tên" value={fullName} onChangeText={setFullName} placeholder="Nguyễn Văn A" />
-        <Input
-          label="Email"
-          value={email}
-          onChangeText={setEmail}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          placeholder="example@email.com"
-        />
-        <Input
-          label="Số điện thoại"
-          value={phone}
-          onChangeText={setPhone}
-          keyboardType="phone-pad"
-          placeholder="0901234567"
-        />
-        <Input
-          label="Mật khẩu"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          placeholder="Tối thiểu 6 ký tự"
-        />
-        <Button title="Đăng ký" onPress={handleRegister} loading={isLoading} />
-      </View>
+          <View style={styles.sheet}>
+            <Text style={styles.title}>Create Account</Text>
+            <Text style={styles.subtitle}>Sign up to start booking</Text>
 
-      <TouchableOpacity onPress={() => navigation.goBack()} style={styles.linkBtn}>
-        <Text style={styles.linkText}>Đã có tài khoản? Đăng nhập</Text>
-      </TouchableOpacity>
-    </ScreenWrapper>
+            {errorMessage ? <Text style={styles.errorBanner}>{errorMessage}</Text> : null}
+
+            <View style={styles.form}>
+              <Input
+                leftIcon="person-outline"
+                value={fullName}
+                onChangeText={setFullName}
+                placeholder="Full name"
+              />
+              <Input
+                leftIcon="mail-outline"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                placeholder="Email address"
+              />
+              <Input
+                leftIcon="call-outline"
+                value={phone}
+                onChangeText={setPhone}
+                keyboardType="phone-pad"
+                placeholder="Phone number (optional)"
+              />
+              <Input
+                leftIcon="lock-closed-outline"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                placeholder="Password (min 6 characters)"
+              />
+
+              <Button
+                title="Sign Up"
+                onPress={handleRegister}
+                loading={isLoading}
+                style={styles.submitBtn}
+              />
+            </View>
+
+            <View style={styles.footerRow}>
+              <Text style={styles.footerText}>Already have an account? </Text>
+              <TouchableOpacity
+                onPress={() => navigation.goBack()}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.footerLink}>Sign In</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+  },
+  flex: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    backgroundColor: COLORS.surface,
+  },
+  banner: {
+    height: 210,
+    width: '100%',
+  },
+  bannerOverlay: {
+    flex: 1,
+    backgroundColor: COLORS.overlay,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.xl,
+    paddingBottom: SPACING.xl,
+  },
+  backBtn: {
+    position: 'absolute',
+    top: 48,
+    left: SPACING.lg,
+    width: 38,
+    height: 38,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  title: {
-    fontSize: 28,
+  brandTitle: {
+    fontSize: 24,
     fontWeight: '700',
+    color: COLORS.white,
+    letterSpacing: -0.3,
+  },
+  brandSubtitle: {
+    marginTop: 4,
+    fontSize: 13,
+    color: 'rgba(255, 255, 255, 0.9)',
+  },
+  sheet: {
+    flex: 1,
+    marginTop: -28,
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    paddingHorizontal: SPACING.xxl,
+    paddingTop: SPACING.xxl,
+    paddingBottom: SPACING.xxxl,
+  },
+  title: {
+    ...TYPOGRAPHY.h1,
     color: COLORS.text,
   },
   subtitle: {
-    marginTop: 6,
-    fontSize: 15,
-    color: COLORS.textSecondary,
-    marginBottom: 24,
+    ...TYPOGRAPHY.bodySmall,
+    marginTop: SPACING.xs,
+    marginBottom: SPACING.xl,
+  },
+  errorBanner: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.error,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    marginBottom: SPACING.md,
   },
   form: {
-    marginBottom: 16,
+    marginBottom: SPACING.lg,
   },
-  linkBtn: {
+  submitBtn: {
+    marginTop: SPACING.sm,
+  },
+  footerRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 8,
+    marginTop: SPACING.sm,
   },
-  linkText: {
-    color: COLORS.primary,
-    fontWeight: '600',
+  footerText: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.textSecondary,
+  },
+  footerLink: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.accent,
+    fontWeight: '700',
   },
 });

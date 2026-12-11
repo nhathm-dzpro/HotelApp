@@ -9,6 +9,7 @@ export function useAuth() {
   const register = useAuthStore((s) => s.register);
   const logout = useAuthStore((s) => s.logout);
   const hydrate = useAuthStore((s) => s.hydrate);
+  const fetchProfile = useAuthStore((s) => s.fetchProfile);
 
   return {
     user,
@@ -19,5 +20,6 @@ export function useAuth() {
     register,
     logout,
     hydrate,
+    fetchProfile,
   };
 }
