@@ -2,8 +2,10 @@ import { ApiResponse, BookingResponse, CreateBookingRequest } from '@hotel-booki
 import { apiClient } from './api';
 
 export const bookingService = {
-  async getMyBookings(): Promise<BookingResponse[]> {
-    const res = await apiClient.get<ApiResponse<BookingResponse[]>>('/bookings');
+  async getMyBookings(status?: string): Promise<BookingResponse[]> {
+    const res = await apiClient.get<ApiResponse<BookingResponse[]>>('/bookings/me', {
+      params: status ? { status } : undefined,
+    });
     return res.data.data ?? [];
   },
 

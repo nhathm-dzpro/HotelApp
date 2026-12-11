@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/theme';
+import { BORDER_RADIUS, COLORS, SPACING, TYPOGRAPHY } from '../theme/theme';
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
 
@@ -23,6 +23,7 @@ export function Input({
   error,
   leftIcon,
   secureTextEntry,
+  multiline,
   style,
   onFocus,
   onBlur,
@@ -37,6 +38,7 @@ export function Input({
       <View
         style={[
           styles.inputWrapper,
+          multiline && styles.inputWrapperMultiline,
           isFocused && styles.inputFocused,
           error ? styles.inputError : null,
         ]}
@@ -46,13 +48,15 @@ export function Input({
             name={leftIcon}
             size={19}
             color={isFocused ? COLORS.primary : COLORS.placeholder}
-            style={styles.leftIcon}
+            style={[styles.leftIcon, multiline && styles.leftIconMultiline]}
           />
         ) : null}
         <TextInput
           placeholderTextColor={COLORS.placeholder}
           secureTextEntry={secureTextEntry ? isPasswordHidden : false}
-          style={[styles.input, style]}
+          multiline={multiline}
+          textAlignVertical={multiline ? 'top' : 'center'}
+          style={[styles.input, multiline && styles.inputMultiline, style]}
           onFocus={(e) => {
             setIsFocused(true);
             onFocus?.(e);
@@ -98,9 +102,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.md,
+    borderRadius: BORDER_RADIUS.md,
     backgroundColor: COLORS.surface,
     paddingHorizontal: SPACING.md,
+  },
+  inputWrapperMultiline: {
+    height: undefined,
+    minHeight: 104,
+    alignItems: 'flex-start',
+    paddingVertical: SPACING.sm + 2,
   },
   inputFocused: {
     borderColor: COLORS.primary,
@@ -112,11 +122,18 @@ const styles = StyleSheet.create({
   leftIcon: {
     marginRight: SPACING.sm + 2,
   },
+  leftIconMultiline: {
+    marginTop: 2,
+  },
   input: {
     flex: 1,
     height: '100%',
     color: COLORS.text,
     fontSize: 15,
+  },
+  inputMultiline: {
+    height: undefined,
+    minHeight: 84,
   },
   eyeButton: {
     marginLeft: SPACING.sm,

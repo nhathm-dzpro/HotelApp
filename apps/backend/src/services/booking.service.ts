@@ -3,6 +3,7 @@ import {
   BookingStatus as PrismaBookingStatus,
   Payment as PrismaPayment,
   PaymentStatus as PrismaPaymentStatus,
+  Prisma,
 } from '@prisma/client';
 import {
   BOOKING_STATUS,
@@ -18,6 +19,7 @@ type BookingWithRelations = PrismaBooking & {
     hotel: {
       id: number;
       name: string;
+      city: string;
       thumbnailUrl: string | null;
     };
   };
@@ -32,8 +34,14 @@ function calculateNights(checkIn: Date, checkOut: Date): number {
   return Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
 }
 
-function mapBooking(record: BookingWithRelations): BookingResponse {
+function mapBooking(
+  record: BookingWithRelations,
+  reviewedHotelIds?: Set<number>,
+): BookingResponse {
   const nights = Math.max(1, calculateNights(record.checkIn, record.checkOut));
+  const hotelId = record.room?.hotel.id;
+  const coverImage = record.room?.hotel.thumbnailUrl ?? null;
+
   return {
     id: record.id,
     bookingCode: formatBookingCode(record.id),
@@ -46,10 +54,13 @@ function mapBooking(record: BookingWithRelations): BookingResponse {
     guestsCount: record.guestsCount,
     totalPrice: Number(record.totalPrice),
     status: record.status,
+    hasReview: hotelId !== undefined ? Boolean(reviewedHotelIds?.has(hotelId)) : false,
     createdAt: record.createdAt.toISOString(),
-    hotelId: record.room?.hotel.id,
+    hotelId,
     hotelName: record.room?.hotel.name,
-    hotelThumbnail: record.room?.hotel.thumbnailUrl,
+    hotelCity: record.room?.hotel.city,
+    hotelThumbnail: coverImage,
+    coverImage,
     roomType: record.room?.roomType,
     payment: record.payment
       ? {
@@ -72,6 +83,7 @@ const bookingInclude = {
         select: {
           id: true,
           name: true,
+          city: true,
           thumbnailUrl: true,
         },
       },
@@ -112,7 +124,6 @@ export async function createBooking(
       throw new AppError(`Loại phòng này chỉ hỗ trợ tối đa ${room.capacity} khách`, 400);
     }
 
-    // Overlap check: existing.checkIn < new.checkOut && existing.checkOut > new.checkIn
     const overlappingCount = await tx.booking.count({
       where: {
         roomId: room.id,
@@ -131,7 +142,6 @@ export async function createBooking(
       );
     }
 
-    // Server-side authoritative total price calculation
     const totalPrice = Number(room.price) * nights;
 
     return tx.booking.create({
@@ -158,30 +168,68 @@ export async function createBooking(
   return mapBooking(created);
 }
 
-export async function listUserBookings(userId: number): Promise<BookingResponse[]> {
-  const records = await prisma.booking.findMany({
-    where: { userId },
-    include: bookingInclude,
-    orderBy: { createdAt: 'desc' },
-  });
+export async function listUserBookings(
+  userId: number,
+  statusFilter?: string,
+): Promise<BookingResponse[]> {
+  const where: Prisma.BookingWhereInput = { userId };
 
-  return records.map(mapBooking);
+  if (statusFilter) {
+    const normalized = statusFilter.trim().toLowerCase();
+    if (normalized === 'upcoming' || normalized === 'confirmed') {
+      where.status = {
+        in: [PrismaBookingStatus.pending, PrismaBookingStatus.confirmed],
+      };
+    } else if (normalized === 'completed') {
+      where.status = PrismaBookingStatus.completed;
+    } else if (normalized === 'cancelled') {
+      where.status = PrismaBookingStatus.cancelled;
+    } else if (normalized === 'pending') {
+      where.status = PrismaBookingStatus.pending;
+    }
+  }
+
+  const [records, userReviews] = await Promise.all([
+    prisma.booking.findMany({
+      where,
+      include: bookingInclude,
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.review.findMany({
+      where: { userId },
+      select: { hotelId: true },
+    }),
+  ]);
+
+  const reviewedHotelIds = new Set(userReviews.map((r) => r.hotelId));
+  return records.map((record) => mapBooking(record, reviewedHotelIds));
 }
 
 export async function getBookingById(userId: number, bookingId: number): Promise<BookingResponse> {
-  const record = await prisma.booking.findFirst({
-    where: { id: bookingId, userId },
-    include: bookingInclude,
-  });
+  const [record, userReviews] = await Promise.all([
+    prisma.booking.findFirst({
+      where: { id: bookingId, userId },
+      include: bookingInclude,
+    }),
+    prisma.review.findMany({
+      where: { userId },
+      select: { hotelId: true },
+    }),
+  ]);
 
   if (!record) {
     throw new AppError('Không tìm thấy đơn đặt phòng', 404);
   }
 
-  return mapBooking(record);
+  const reviewedHotelIds = new Set(userReviews.map((r) => r.hotelId));
+  return mapBooking(record, reviewedHotelIds);
 }
 
 export async function cancelBooking(userId: number, bookingId: number): Promise<BookingResponse> {
+  if (!Number.isInteger(bookingId) || bookingId <= 0) {
+    throw new AppError('ID đơn đặt phòng không hợp lệ', 400);
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
     const existing = await tx.booking.findFirst({
       where: { id: bookingId, userId },
@@ -212,5 +260,10 @@ export async function cancelBooking(userId: number, bookingId: number): Promise<
     });
   });
 
-  return mapBooking(updated);
+  const userReviews = await prisma.review.findMany({
+    where: { userId },
+    select: { hotelId: true },
+  });
+  const reviewedHotelIds = new Set(userReviews.map((r) => r.hotelId));
+  return mapBooking(updated, reviewedHotelIds);
 }

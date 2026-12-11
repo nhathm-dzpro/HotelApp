@@ -1,7 +1,13 @@
 import axios from 'axios';
 import { create } from 'zustand';
-import { ApiResponse, BookingResponse, CreateBookingRequest } from '@hotel-booking/shared';
+import {
+  ApiResponse,
+  BookingResponse,
+  CreateBookingRequest,
+  CreateReviewRequest,
+} from '@hotel-booking/shared';
 import { bookingService } from '../services/booking.service';
+import { reviewService } from '../services/review.service';
 
 export class BookingApiError extends Error {
   public readonly statusCode?: number;
@@ -28,19 +34,22 @@ function toBookingApiError(error: unknown, fallback: string): BookingApiError {
 interface BookingState {
   bookings: BookingResponse[];
   isLoading: boolean;
-  fetchBookings: () => Promise<void>;
+  isSubmittingReview: boolean;
+  fetchBookings: (status?: string) => Promise<void>;
   createBooking: (input: CreateBookingRequest) => Promise<BookingResponse>;
-  cancelBooking: (id: number) => Promise<void>;
+  cancelBooking: (id: number) => Promise<BookingResponse>;
+  submitReview: (input: CreateReviewRequest) => Promise<void>;
 }
 
 export const useBookingStore = create<BookingState>((set) => ({
   bookings: [],
   isLoading: false,
+  isSubmittingReview: false,
 
-  fetchBookings: async () => {
+  fetchBookings: async (status?: string) => {
     set({ isLoading: true });
     try {
-      const bookings = await bookingService.getMyBookings();
+      const bookings = await bookingService.getMyBookings(status);
       set({ bookings, isLoading: false });
     } catch (error) {
       set({ isLoading: false });
@@ -69,8 +78,25 @@ export const useBookingStore = create<BookingState>((set) => ({
       set((state) => ({
         bookings: state.bookings.map((b) => (b.id === id ? updated : b)),
       }));
+      return updated;
     } catch (error) {
       throw toBookingApiError(error, 'Hủy đặt phòng thất bại');
+    }
+  },
+
+  submitReview: async (input) => {
+    set({ isSubmittingReview: true });
+    try {
+      await reviewService.createReview(input);
+      set((state) => ({
+        bookings: state.bookings.map((b) =>
+          b.hotelId === input.hotelId ? { ...b, hasReview: true } : b,
+        ),
+        isSubmittingReview: false,
+      }));
+    } catch (error) {
+      set({ isSubmittingReview: false });
+      throw toBookingApiError(error, 'Gửi đánh giá thất bại');
     }
   },
 }));

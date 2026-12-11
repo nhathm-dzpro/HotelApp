@@ -15,7 +15,8 @@ export async function createBooking(req: Request, res: Response, next: NextFunct
 export async function getMyBookings(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = req.user!.userId;
-    const data = await bookingService.listUserBookings(userId);
+    const status = req.query.status as string | undefined;
+    const data = await bookingService.listUserBookings(userId, status);
     sendSuccess(res, data, 'Lấy danh sách đặt phòng thành công');
   } catch (err) {
     next(err);

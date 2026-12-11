@@ -21,10 +21,13 @@ export interface BookingResponse {
   guestsCount: number;
   totalPrice: number;
   status: BookingStatus;
+  hasReview: boolean;
   createdAt: string;
   hotelId?: number;
   hotelName?: string;
+  hotelCity?: string;
   hotelThumbnail?: string | null;
+  coverImage?: string | null;
   roomType?: string;
   payment?: Payment | null;
 }
