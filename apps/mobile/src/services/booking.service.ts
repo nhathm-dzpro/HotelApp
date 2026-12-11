@@ -1,19 +1,19 @@
-import { ApiResponse, Booking, CreateBookingInput } from '@hotel-booking/shared';
+import { ApiResponse, BookingResponse, CreateBookingRequest } from '@hotel-booking/shared';
 import { apiClient } from './api';
 
 export const bookingService = {
-  async getMyBookings(): Promise<Booking[]> {
-    const res = await apiClient.get<ApiResponse<Booking[]>>('/bookings');
+  async getMyBookings(): Promise<BookingResponse[]> {
+    const res = await apiClient.get<ApiResponse<BookingResponse[]>>('/bookings');
     return res.data.data ?? [];
   },
 
-  async createBooking(payload: CreateBookingInput): Promise<Booking> {
-    const res = await apiClient.post<ApiResponse<Booking>>('/bookings', payload);
+  async createBooking(payload: CreateBookingRequest): Promise<BookingResponse> {
+    const res = await apiClient.post<ApiResponse<BookingResponse>>('/bookings', payload);
     return res.data.data!;
   },
 
-  async cancelBooking(id: number): Promise<Booking> {
-    const res = await apiClient.patch<ApiResponse<Booking>>(`/bookings/${id}/cancel`);
+  async cancelBooking(id: number): Promise<BookingResponse> {
+    const res = await apiClient.patch<ApiResponse<BookingResponse>>(`/bookings/${id}/cancel`);
     return res.data.data!;
   },
 };

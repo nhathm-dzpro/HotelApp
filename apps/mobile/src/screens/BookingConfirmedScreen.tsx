@@ -1,23 +1,23 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { ScreenWrapper } from '../components/ScreenWrapper';
 import { Button } from '../components/Button';
-import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
+import { BORDER_RADIUS, COLORS, SPACING, TYPOGRAPHY } from '../theme/theme';
 import { formatCurrency } from '../utils/formatCurrency';
-import { formatDate } from '../utils/formatDate';
+import { formatShortDate } from '../utils/formatDate';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'BookingConfirmed'>;
 
 export function BookingConfirmedScreen({ route, navigation }: Props) {
-  const { bookingId, hotelName, checkIn, checkOut, totalPrice } = route.params;
+  const { bookingCode, hotelName, checkIn, checkOut, totalPrice } = route.params;
 
   return (
     <ScreenWrapper style={styles.container}>
       <View style={styles.badgeCircle}>
-        <Ionicons name="checkmark" size={38} color={COLORS.white} />
+        <Ionicons name="checkmark" size={42} color={COLORS.white} />
       </View>
 
       <Text style={styles.title}>Booking Confirmed!</Text>
@@ -25,26 +25,32 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
 
       <View style={styles.summaryCard}>
         <Text style={styles.cardHeading}>Booking Details</Text>
+
         <View style={styles.row}>
           <Text style={styles.label}>Booking ID</Text>
-          <Text style={styles.value}>#HB{bookingId}</Text>
+          <Text style={styles.value}>{bookingCode}</Text>
         </View>
+
         <View style={styles.row}>
           <Text style={styles.label}>Hotel</Text>
           <Text style={styles.value} numberOfLines={1}>
             {hotelName}
           </Text>
         </View>
+
         <View style={styles.row}>
           <Text style={styles.label}>Check-in</Text>
-          <Text style={styles.value}>{formatDate(checkIn)}</Text>
+          <Text style={styles.value}>{formatShortDate(checkIn)}</Text>
         </View>
+
         <View style={styles.row}>
           <Text style={styles.label}>Check-out</Text>
-          <Text style={styles.value}>{formatDate(checkOut)}</Text>
+          <Text style={styles.value}>{formatShortDate(checkOut)}</Text>
         </View>
+
         <View style={styles.divider} />
-        <View style={styles.row}>
+
+        <View style={styles.rowLast}>
           <Text style={styles.totalLabel}>Total Amount</Text>
           <Text style={styles.totalValue}>{formatCurrency(totalPrice)}</Text>
         </View>
@@ -55,12 +61,13 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
           title="View My Bookings"
           onPress={() => navigation.navigate('MainTabs', { screen: 'MyBookings' })}
         />
-        <Button
-          title="Back to Home"
-          variant="ghost"
+        <TouchableOpacity
+          activeOpacity={0.75}
           onPress={() => navigation.navigate('MainTabs', { screen: 'Home' })}
-          style={styles.ghostBtn}
-        />
+          style={styles.backHomeBtn}
+        >
+          <Text style={styles.backHomeText}>Back to Home</Text>
+        </TouchableOpacity>
       </View>
     </ScreenWrapper>
   );
@@ -68,13 +75,15 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   container: {
+    backgroundColor: COLORS.surface,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: SPACING.xxl,
   },
   badgeCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: RADII.pill,
+    width: 78,
+    height: 78,
+    borderRadius: BORDER_RADIUS.full,
     backgroundColor: COLORS.success,
     alignItems: 'center',
     justifyContent: 'center',
@@ -92,23 +101,29 @@ const styles = StyleSheet.create({
   },
   summaryCard: {
     width: '100%',
-    backgroundColor: COLORS.card,
-    borderRadius: RADII.lg,
-    padding: SPACING.lg,
+    backgroundColor: COLORS.background,
+    borderRadius: BORDER_RADIUS.lg,
+    padding: SPACING.xl,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.secondary,
     marginBottom: SPACING.xxl,
-    ...SHADOWS.card,
   },
   cardHeading: {
     ...TYPOGRAPHY.h3,
+    color: COLORS.text,
     marginBottom: SPACING.md,
   },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: SPACING.sm + 2,
+    marginBottom: SPACING.sm + 4,
+    gap: SPACING.md,
+  },
+  rowLast: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     gap: SPACING.md,
   },
   label: {
@@ -125,10 +140,11 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: COLORS.border,
-    marginVertical: SPACING.sm,
+    marginVertical: SPACING.sm + 2,
   },
   totalLabel: {
     ...TYPOGRAPHY.bodyMedium,
+    fontWeight: '600',
     color: COLORS.text,
   },
   totalValue: {
@@ -138,7 +154,13 @@ const styles = StyleSheet.create({
   actions: {
     width: '100%',
   },
-  ghostBtn: {
-    marginTop: SPACING.sm,
+  backHomeBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: SPACING.md + 2,
+  },
+  backHomeText: {
+    ...TYPOGRAPHY.button,
+    color: COLORS.primary,
   },
 });

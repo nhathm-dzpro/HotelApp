@@ -9,12 +9,15 @@ export interface Payment {
   createdAt: string;
 }
 
-export interface Booking {
+export interface BookingResponse {
   id: number;
+  bookingCode: string;
   userId: number;
   roomId: number;
   checkIn: string;
   checkOut: string;
+  nights: number;
+  guests: number;
   guestsCount: number;
   totalPrice: number;
   status: BookingStatus;
@@ -25,3 +28,5 @@ export interface Booking {
   roomType?: string;
   payment?: Payment | null;
 }
+
+export type Booking = BookingResponse;

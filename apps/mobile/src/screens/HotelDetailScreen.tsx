@@ -77,9 +77,8 @@ export function HotelDetailScreen({ route, navigation }: Props) {
       return;
     }
     navigation.navigate('Booking', {
+      hotelId: hotel.id,
       roomId: roomToBook.id,
-      roomType: roomToBook.roomType,
-      price: roomToBook.price,
     });
   };
 
