@@ -15,5 +15,5 @@ export type MainTabParamList = {
 export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList>;
   HotelDetail: { hotelId: number };
-  Booking: { hotelId: number; roomId: number; roomName: string; pricePerNight: number };
+  Booking: { roomId: number; roomType: string; price: number };
 };

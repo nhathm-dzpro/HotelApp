@@ -39,10 +39,10 @@ export function MyBookingsScreen() {
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item }) => (
           <View style={styles.card}>
-            <Text style={styles.hotelName}>{item.hotelName || `Khách sạn #${item.hotelId}`}</Text>
-            <Text style={styles.meta}>{item.roomName || `Phòng #${item.roomId}`}</Text>
+            <Text style={styles.hotelName}>{item.hotelName || `Đơn đặt phòng #${item.id}`}</Text>
+            <Text style={styles.meta}>{item.roomType || `Phòng #${item.roomId}`}</Text>
             <Text style={styles.meta}>
-              {formatDate(item.checkInDate)} → {formatDate(item.checkOutDate)} • {item.guests} khách
+              {formatDate(item.checkIn)} → {formatDate(item.checkOut)} • {item.guestsCount} khách
             </Text>
             <Text style={styles.price}>{formatCurrency(item.totalPrice)}</Text>
             <Text style={styles.status}>Trạng thái: {BOOKING_STATUS_LABELS[item.status]}</Text>

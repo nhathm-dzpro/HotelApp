@@ -37,29 +37,32 @@ export function HotelDetailScreen({ route, navigation }: Props) {
   return (
     <ScreenWrapper>
       <ScrollView showsVerticalScrollIndicator={false}>
-        <Image source={{ uri: hotel.thumbnailUrl }} style={styles.hero} />
+        {hotel.thumbnailUrl ? (
+          <Image source={{ uri: hotel.thumbnailUrl }} style={styles.hero} />
+        ) : (
+          <View style={styles.hero} />
+        )}
         <Text style={styles.name}>{hotel.name}</Text>
         <Text style={styles.address}>
-          {hotel.address}, {hotel.city} • ★ {hotel.averageRating.toFixed(1)}
+          {hotel.address}, {hotel.city} • ★ {hotel.rating.toFixed(1)}
         </Text>
-        <Text style={styles.description}>{hotel.description}</Text>
+        {hotel.description ? <Text style={styles.description}>{hotel.description}</Text> : null}
 
         <Text style={styles.sectionTitle}>Danh sách phòng</Text>
         {hotel.rooms.map((room) => (
           <View key={room.id} style={styles.roomCard}>
-            <Text style={styles.roomName}>{room.name}</Text>
+            <Text style={styles.roomName}>{room.roomType}</Text>
             <Text style={styles.roomMeta}>
-              {room.bedType} • Tối đa {room.capacity} khách
+              Tối đa {room.capacity} khách • Còn {room.quantity} phòng
             </Text>
-            <Text style={styles.roomPrice}>{formatCurrency(room.pricePerNight)} / đêm</Text>
+            <Text style={styles.roomPrice}>{formatCurrency(room.price)} / đêm</Text>
             <Button
               title="Chọn phòng này"
               onPress={() =>
                 navigation.navigate('Booking', {
-                  hotelId: hotel.id,
                   roomId: room.id,
-                  roomName: room.name,
-                  pricePerNight: room.pricePerNight,
+                  roomType: room.roomType,
+                  price: room.price,
                 })
               }
             />

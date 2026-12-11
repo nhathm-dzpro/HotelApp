@@ -12,21 +12,27 @@ interface HotelCardProps {
 export function HotelCard({ hotel, onPress }: HotelCardProps) {
   return (
     <TouchableOpacity activeOpacity={0.85} style={styles.card} onPress={onPress}>
-      <Image source={{ uri: hotel.thumbnailUrl }} style={styles.image} />
+      {hotel.thumbnailUrl ? (
+        <Image source={{ uri: hotel.thumbnailUrl }} style={styles.image} />
+      ) : (
+        <View style={styles.image} />
+      )}
       <View style={styles.content}>
         <View style={styles.headerRow}>
           <Text style={styles.name} numberOfLines={1}>
             {hotel.name}
           </Text>
-          <Text style={styles.rating}>★ {hotel.averageRating.toFixed(1)}</Text>
+          <Text style={styles.rating}>★ {hotel.rating.toFixed(1)}</Text>
         </View>
         <Text style={styles.location} numberOfLines={1}>
           {hotel.address}, {hotel.city}
         </Text>
-        <Text style={styles.price}>
-          {formatCurrency(hotel.pricePerNightFrom)}
-          <Text style={styles.perNight}> / đêm</Text>
-        </Text>
+        {hotel.pricePerNightFrom !== undefined ? (
+          <Text style={styles.price}>
+            {formatCurrency(hotel.pricePerNightFrom)}
+            <Text style={styles.perNight}> / đêm</Text>
+          </Text>
+        ) : null}
       </View>
     </TouchableOpacity>
   );

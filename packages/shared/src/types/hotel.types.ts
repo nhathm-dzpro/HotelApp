@@ -3,31 +3,34 @@ import { Room } from './room.types';
 export interface Hotel {
   id: number;
   name: string;
-  description: string;
-  address: string;
   city: string;
-  country: string;
-  starRating: number;
-  averageRating: number;
-  reviewCount: number;
-  pricePerNightFrom: number;
-  thumbnailUrl: string;
-  images: string[];
-  amenities: string[];
+  address: string;
+  description?: string | null;
+  rating: number;
+  thumbnailUrl?: string | null;
+  pricePerNightFrom?: number;
   createdAt: string;
-  updatedAt: string;
+}
+
+export interface HotelReview {
+  id: number;
+  userId: number;
+  hotelId: number;
+  rating: number;
+  comment?: string | null;
+  userName?: string;
+  createdAt: string;
 }
 
 export interface HotelDetail extends Hotel {
   rooms: Room[];
+  reviews: HotelReview[];
 }
 
 export interface HotelSearchParams {
   search?: string;
   city?: string;
-  minPrice?: number;
-  maxPrice?: number;
-  starRating?: number;
+  minRating?: number;
   page?: number;
   limit?: number;
 }

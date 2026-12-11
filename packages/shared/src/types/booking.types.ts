@@ -1,19 +1,27 @@
-import { BookingStatus } from '../constants/bookingStatus';
+import { BookingStatus, PaymentStatus } from '../constants/bookingStatus';
+
+export interface Payment {
+  id: number;
+  bookingId: number;
+  amount: number;
+  paymentMethod: string;
+  status: PaymentStatus;
+  createdAt: string;
+}
 
 export interface Booking {
   id: number;
   userId: number;
-  hotelId: number;
   roomId: number;
-  checkInDate: string;
-  checkOutDate: string;
-  guests: number;
+  checkIn: string;
+  checkOut: string;
+  guestsCount: number;
   totalPrice: number;
   status: BookingStatus;
-  specialRequests?: string | null;
-  hotelName?: string;
-  hotelThumbnail?: string;
-  roomName?: string;
   createdAt: string;
-  updatedAt: string;
+  hotelId?: number;
+  hotelName?: string;
+  hotelThumbnail?: string | null;
+  roomType?: string;
+  payment?: Payment | null;
 }

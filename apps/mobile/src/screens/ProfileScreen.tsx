@@ -15,7 +15,6 @@ export function ProfileScreen() {
         <Text style={styles.name}>{user?.fullName || 'Khách'}</Text>
         <Text style={styles.info}>Email: {user?.email || '—'}</Text>
         <Text style={styles.info}>Số điện thoại: {user?.phone || 'Chưa cập nhật'}</Text>
-        <Text style={styles.info}>Vai trò: {user?.role || 'customer'}</Text>
       </View>
 
       <Button title="Đăng xuất" variant="danger" onPress={logout} />

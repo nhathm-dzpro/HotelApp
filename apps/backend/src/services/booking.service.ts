@@ -1,144 +1,187 @@
-import { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import {
+  Booking as PrismaBooking,
+  BookingStatus as PrismaBookingStatus,
+  Payment as PrismaPayment,
+  PaymentStatus as PrismaPaymentStatus,
+} from '@prisma/client';
 import { BOOKING_STATUS, Booking, CreateBookingInput } from '@hotel-booking/shared';
-import { dbPool } from '../config/db';
+import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/error.middleware';
 
-interface BookingRow extends RowDataPacket {
-  id: number;
-  user_id: number;
-  hotel_id: number;
-  room_id: number;
-  check_in_date: Date | string;
-  check_out_date: Date | string;
-  guests: number;
-  total_price: string | number;
-  status: Booking['status'];
-  special_requests: string | null;
-  hotel_name?: string;
-  hotel_thumbnail?: string;
-  room_name?: string;
-  created_at: Date;
-  updated_at: Date;
-}
+type BookingWithRelations = PrismaBooking & {
+  room?: {
+    roomType: string;
+    hotel: {
+      id: number;
+      name: string;
+      thumbnailUrl: string | null;
+    };
+  };
+  payment?: PrismaPayment | null;
+};
 
-function toIsoDate(val: Date | string): string {
-  return new Date(val).toISOString().slice(0, 10);
-}
-
-function mapBookingRow(row: BookingRow): Booking {
+function mapBooking(record: BookingWithRelations): Booking {
   return {
-    id: row.id,
-    userId: row.user_id,
-    hotelId: row.hotel_id,
-    roomId: row.room_id,
-    checkInDate: toIsoDate(row.check_in_date),
-    checkOutDate: toIsoDate(row.check_out_date),
-    guests: row.guests,
-    totalPrice: Number(row.total_price),
-    status: row.status,
-    specialRequests: row.special_requests,
-    hotelName: row.hotel_name,
-    hotelThumbnail: row.hotel_thumbnail,
-    roomName: row.room_name,
-    createdAt: new Date(row.created_at).toISOString(),
-    updatedAt: new Date(row.updated_at).toISOString(),
+    id: record.id,
+    userId: record.userId,
+    roomId: record.roomId,
+    checkIn: record.checkIn.toISOString().slice(0, 10),
+    checkOut: record.checkOut.toISOString().slice(0, 10),
+    guestsCount: record.guestsCount,
+    totalPrice: Number(record.totalPrice),
+    status: record.status,
+    createdAt: record.createdAt.toISOString(),
+    hotelId: record.room?.hotel.id,
+    hotelName: record.room?.hotel.name,
+    hotelThumbnail: record.room?.hotel.thumbnailUrl,
+    roomType: record.room?.roomType,
+    payment: record.payment
+      ? {
+          id: record.payment.id,
+          bookingId: record.payment.bookingId,
+          amount: Number(record.payment.amount),
+          paymentMethod: record.payment.paymentMethod,
+          status: record.payment.status,
+          createdAt: record.payment.createdAt.toISOString(),
+        }
+      : null,
   };
 }
+
+const bookingInclude = {
+  room: {
+    select: {
+      roomType: true,
+      hotel: {
+        select: {
+          id: true,
+          name: true,
+          thumbnailUrl: true,
+        },
+      },
+    },
+  },
+  payment: true,
+} as const;
 
 export async function createBooking(
   userId: number,
   input: CreateBookingInput,
 ): Promise<Booking> {
-  const [roomRows] = await dbPool.query<
-    (RowDataPacket & { id: number; hotel_id: number; price_per_night: number; capacity: number; is_available: number })[]
-  >('SELECT id, hotel_id, price_per_night, capacity, is_available FROM rooms WHERE id = ? AND hotel_id = ? LIMIT 1', [
-    input.roomId,
-    input.hotelId,
-  ]);
-
-  if (roomRows.length === 0) {
-    throw new AppError('Phòng không tồn tại tại khách sạn này', 404);
-  }
-
-  const room = roomRows[0];
-  if (!room.is_available) {
-    throw new AppError('Phòng hiện không khả dụng', 400);
-  }
-  if (input.guests > room.capacity) {
-    throw new AppError(`Phòng chỉ hỗ trợ tối đa ${room.capacity} khách`, 400);
-  }
-
-  const checkIn = new Date(input.checkInDate);
-  const checkOut = new Date(input.checkOutDate);
+  const checkIn = new Date(input.checkIn);
+  const checkOut = new Date(input.checkOut);
   const nights = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
+
   if (nights <= 0) {
     throw new AppError('Khoảng thời gian đặt phòng không hợp lệ', 400);
   }
 
-  const totalPrice = Number(room.price_per_night) * nights;
+  const created = await prisma.$transaction(async (tx) => {
+    const room = await tx.room.findUnique({
+      where: { id: input.roomId },
+    });
 
-  const [result] = await dbPool.query<ResultSetHeader>(
-    `INSERT INTO bookings (user_id, hotel_id, room_id, check_in_date, check_out_date, guests, total_price, status, special_requests)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      userId,
-      input.hotelId,
-      input.roomId,
-      input.checkInDate,
-      input.checkOutDate,
-      input.guests,
-      totalPrice,
-      BOOKING_STATUS.CONFIRMED,
-      input.specialRequests || null,
-    ],
-  );
+    if (!room) {
+      throw new AppError('Không tìm thấy phòng yêu cầu', 404);
+    }
+    if (input.guestsCount > room.capacity) {
+      throw new AppError(`Phòng chỉ hỗ trợ tối đa ${room.capacity} khách`, 400);
+    }
 
-  return getBookingById(userId, result.insertId);
+    const overlappingCount = await tx.booking.count({
+      where: {
+        roomId: room.id,
+        status: {
+          in: [PrismaBookingStatus.pending, PrismaBookingStatus.confirmed],
+        },
+        checkIn: { lt: checkOut },
+        checkOut: { gt: checkIn },
+      },
+    });
+
+    if (overlappingCount >= room.quantity) {
+      throw new AppError('Loại phòng này đã hết phòng trống trong khoảng thời gian đã chọn', 409);
+    }
+
+    const totalPrice = Number(room.price) * nights;
+
+    return tx.booking.create({
+      data: {
+        userId,
+        roomId: room.id,
+        checkIn,
+        checkOut,
+        guestsCount: input.guestsCount,
+        totalPrice,
+        status: PrismaBookingStatus.confirmed,
+        payment: {
+          create: {
+            amount: totalPrice,
+            paymentMethod: input.paymentMethod ?? 'cash',
+            status: PrismaPaymentStatus.pending,
+          },
+        },
+      },
+      include: bookingInclude,
+    });
+  });
+
+  return mapBooking(created);
 }
 
 export async function listUserBookings(userId: number): Promise<Booking[]> {
-  const [rows] = await dbPool.query<BookingRow[]>(
-    `SELECT b.*, h.name AS hotel_name, h.thumbnail_url AS hotel_thumbnail, r.name AS room_name
-     FROM bookings b
-     INNER JOIN hotels h ON h.id = b.hotel_id
-     INNER JOIN rooms r ON r.id = b.room_id
-     WHERE b.user_id = ?
-     ORDER BY b.created_at DESC`,
-    [userId],
-  );
-  return rows.map(mapBookingRow);
+  const records = await prisma.booking.findMany({
+    where: { userId },
+    include: bookingInclude,
+    orderBy: { createdAt: 'desc' },
+  });
+
+  return records.map(mapBooking);
 }
 
 export async function getBookingById(userId: number, bookingId: number): Promise<Booking> {
-  const [rows] = await dbPool.query<BookingRow[]>(
-    `SELECT b.*, h.name AS hotel_name, h.thumbnail_url AS hotel_thumbnail, r.name AS room_name
-     FROM bookings b
-     INNER JOIN hotels h ON h.id = b.hotel_id
-     INNER JOIN rooms r ON r.id = b.room_id
-     WHERE b.id = ? AND b.user_id = ?
-     LIMIT 1`,
-    [bookingId, userId],
-  );
-  if (rows.length === 0) {
+  const record = await prisma.booking.findFirst({
+    where: { id: bookingId, userId },
+    include: bookingInclude,
+  });
+
+  if (!record) {
     throw new AppError('Không tìm thấy đơn đặt phòng', 404);
   }
-  return mapBookingRow(rows[0]);
+
+  return mapBooking(record);
 }
 
 export async function cancelBooking(userId: number, bookingId: number): Promise<Booking> {
-  const booking = await getBookingById(userId, bookingId);
-  if (booking.status === BOOKING_STATUS.CANCELLED) {
-    throw new AppError('Đơn đặt phòng đã được hủy trước đó', 400);
-  }
-  if (booking.status === BOOKING_STATUS.COMPLETED) {
-    throw new AppError('Không thể hủy đơn đặt phòng đã hoàn thành', 400);
-  }
+  const updated = await prisma.$transaction(async (tx) => {
+    const existing = await tx.booking.findFirst({
+      where: { id: bookingId, userId },
+      include: { payment: true },
+    });
 
-  await dbPool.query('UPDATE bookings SET status = ? WHERE id = ? AND user_id = ?', [
-    BOOKING_STATUS.CANCELLED,
-    bookingId,
-    userId,
-  ]);
+    if (!existing) {
+      throw new AppError('Không tìm thấy đơn đặt phòng', 404);
+    }
+    if (existing.status === BOOKING_STATUS.CANCELLED) {
+      throw new AppError('Đơn đặt phòng đã được hủy trước đó', 400);
+    }
+    if (existing.status === BOOKING_STATUS.COMPLETED) {
+      throw new AppError('Không thể hủy đơn đặt phòng đã hoàn thành', 400);
+    }
 
-  return getBookingById(userId, bookingId);
+    if (existing.payment && existing.payment.status === PrismaPaymentStatus.paid) {
+      await tx.payment.update({
+        where: { id: existing.payment.id },
+        data: { status: PrismaPaymentStatus.refunded },
+      });
+    }
+
+    return tx.booking.update({
+      where: { id: existing.id },
+      data: { status: PrismaBookingStatus.cancelled },
+      include: bookingInclude,
+    });
+  });
+
+  return mapBooking(updated);
 }

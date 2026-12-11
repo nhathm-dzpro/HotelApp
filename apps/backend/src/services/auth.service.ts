@@ -1,96 +1,76 @@
-import { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { AuthResponse, LoginInput, RegisterInput, USER_ROLES, User } from '@hotel-booking/shared';
-import { dbPool } from '../config/db';
+import { User as PrismaUser } from '@prisma/client';
+import { AuthResponse, LoginInput, RegisterInput, User } from '@hotel-booking/shared';
+import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/error.middleware';
 import { comparePassword, hashPassword } from '../utils/password';
 import { signAccessToken } from '../utils/jwt';
 
-interface UserRow extends RowDataPacket {
-  id: number;
-  full_name: string;
-  email: string;
-  password_hash: string;
-  phone: string | null;
-  avatar_url: string | null;
-  role: User['role'];
-  created_at: Date;
-  updated_at: Date;
-}
-
-function mapUserRow(row: UserRow): User {
+function mapUser(record: PrismaUser): User {
   return {
-    id: row.id,
-    fullName: row.full_name,
-    email: row.email,
-    phone: row.phone,
-    avatarUrl: row.avatar_url,
-    role: row.role,
-    createdAt: new Date(row.created_at).toISOString(),
-    updatedAt: new Date(row.updated_at).toISOString(),
+    id: record.id,
+    fullName: record.fullName,
+    email: record.email,
+    phone: record.phone,
+    createdAt: record.createdAt.toISOString(),
   };
 }
 
 export async function registerUser(input: RegisterInput): Promise<AuthResponse> {
-  const [existing] = await dbPool.query<UserRow[]>(
-    'SELECT id FROM users WHERE email = ? LIMIT 1',
-    [input.email],
-  );
-  if (existing.length > 0) {
+  const existing = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: { id: true },
+  });
+  if (existing) {
     throw new AppError('Email đã được sử dụng', 409);
   }
 
-  const passwordHash = await hashPassword(input.password);
-  const [result] = await dbPool.query<ResultSetHeader>(
-    'INSERT INTO users (full_name, email, password_hash, phone, role) VALUES (?, ?, ?, ?, ?)',
-    [input.fullName, input.email, passwordHash, input.phone || null, USER_ROLES.CUSTOMER],
-  );
+  const hashedPassword = await hashPassword(input.password);
+  const created = await prisma.user.create({
+    data: {
+      fullName: input.fullName,
+      email: input.email,
+      password: hashedPassword,
+      phone: input.phone || null,
+    },
+  });
 
-  const [rows] = await dbPool.query<UserRow[]>(
-    'SELECT * FROM users WHERE id = ? LIMIT 1',
-    [result.insertId],
-  );
-  const user = mapUserRow(rows[0]);
+  const user = mapUser(created);
   const accessToken = signAccessToken({
     userId: user.id,
     email: user.email,
-    role: user.role,
   });
 
   return { user, accessToken };
 }
 
 export async function loginUser(input: LoginInput): Promise<AuthResponse> {
-  const [rows] = await dbPool.query<UserRow[]>(
-    'SELECT * FROM users WHERE email = ? LIMIT 1',
-    [input.email],
-  );
-  if (rows.length === 0) {
+  const record = await prisma.user.findUnique({
+    where: { email: input.email },
+  });
+  if (!record) {
     throw new AppError('Email hoặc mật khẩu không đúng', 401);
   }
 
-  const row = rows[0];
-  const isValid = await comparePassword(input.password, row.password_hash);
+  const isValid = await comparePassword(input.password, record.password);
   if (!isValid) {
     throw new AppError('Email hoặc mật khẩu không đúng', 401);
   }
 
-  const user = mapUserRow(row);
+  const user = mapUser(record);
   const accessToken = signAccessToken({
     userId: user.id,
     email: user.email,
-    role: user.role,
   });
 
   return { user, accessToken };
 }
 
 export async function getUserById(userId: number): Promise<User> {
-  const [rows] = await dbPool.query<UserRow[]>(
-    'SELECT * FROM users WHERE id = ? LIMIT 1',
-    [userId],
-  );
-  if (rows.length === 0) {
+  const record = await prisma.user.findUnique({
+    where: { id: userId },
+  });
+  if (!record) {
     throw new AppError('Không tìm thấy người dùng', 404);
   }
-  return mapUserRow(rows[0]);
+  return mapUser(record);
 }

@@ -1,14 +1,15 @@
+export interface RoomImage {
+  id: number;
+  roomId: number;
+  imageUrl: string;
+}
+
 export interface Room {
   id: number;
   hotelId: number;
-  name: string;
-  description?: string | null;
-  pricePerNight: number;
+  roomType: string;
+  price: number;
   capacity: number;
-  bedType: string;
-  sizeSqm?: number | null;
-  totalRooms: number;
-  imageUrl?: string | null;
-  amenities: string[];
-  isAvailable: boolean;
+  quantity: number;
+  images: RoomImage[];
 }
