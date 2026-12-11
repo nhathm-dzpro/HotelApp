@@ -103,14 +103,17 @@ model Booking {
 }
 
 model Payment {
-  id            Int           @id @default(autoincrement())
-  bookingId     Int           @unique @map("booking_id")
-  amount        Decimal       @db.Decimal(12, 2)
-  paymentMethod String        @map("payment_method") @db.VarChar(50)
-  status        PaymentStatus @default(pending)
-  createdAt     DateTime      @default(now()) @map("created_at")
+  id             Int           @id @default(autoincrement())
+  bookingId      Int           @unique @map("booking_id")
+  amount         Decimal       @db.Decimal(12, 2)
+  provider       String        @default("VNPAY") @db.VarChar(30)
+  paymentMethod  String        @default("VNPAY") @map("payment_method") @db.VarChar(50)
+  transactionRef String?       @unique @map("transaction_ref") @db.VarChar(100)
+  status         PaymentStatus @default(pending)
+  paidAt         DateTime?     @map("paid_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
 
-  booking       Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking        Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
   @@map("payments")
 }

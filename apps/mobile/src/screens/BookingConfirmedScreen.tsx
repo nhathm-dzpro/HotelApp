@@ -12,7 +12,9 @@ import { formatShortDate } from '../utils/formatDate';
 type Props = NativeStackScreenProps<RootStackParamList, 'BookingConfirmed'>;
 
 export function BookingConfirmedScreen({ route, navigation }: Props) {
-  const { bookingCode, hotelName, checkIn, checkOut, totalPrice } = route.params;
+  const { bookingCode, hotelName, checkIn, checkOut, totalPrice, paymentProvider } = route.params;
+  const paidViaLabel =
+    paymentProvider === 'MOMO' ? 'Paid via MoMo' : 'Paid via VNPay';
 
   return (
     <ScreenWrapper style={styles.container}>
@@ -24,7 +26,13 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
       <Text style={styles.subtitle}>Your booking has been successfully placed.</Text>
 
       <View style={styles.summaryCard}>
-        <Text style={styles.cardHeading}>Booking Details</Text>
+        <View style={styles.cardHeaderRow}>
+          <Text style={styles.cardHeading}>Booking Details</Text>
+          <View style={styles.paidBadge}>
+            <Ionicons name="checkmark-circle" size={13} color={COLORS.success} />
+            <Text style={styles.paidBadgeText}>{paidViaLabel}</Text>
+          </View>
+        </View>
 
         <View style={styles.row}>
           <Text style={styles.label}>Booking ID</Text>
@@ -46,6 +54,11 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
         <View style={styles.row}>
           <Text style={styles.label}>Check-out</Text>
           <Text style={styles.value}>{formatShortDate(checkOut)}</Text>
+        </View>
+
+        <View style={styles.row}>
+          <Text style={styles.label}>Payment</Text>
+          <Text style={styles.paidValue}>{paidViaLabel}</Text>
         </View>
 
         <View style={styles.divider} />
@@ -108,10 +121,30 @@ const styles = StyleSheet.create({
     borderColor: COLORS.secondary,
     marginBottom: SPACING.xxl,
   },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.md,
+    gap: SPACING.sm,
+  },
   cardHeading: {
     ...TYPOGRAPHY.h3,
     color: COLORS.text,
-    marginBottom: SPACING.md,
+  },
+  paidBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#E8F7EF',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: BORDER_RADIUS.full,
+  },
+  paidBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.success,
   },
   row: {
     flexDirection: 'row',
@@ -135,6 +168,12 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontWeight: '600',
     flexShrink: 1,
+    textAlign: 'right',
+  },
+  paidValue: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.success,
+    fontWeight: '700',
     textAlign: 'right',
   },
   divider: {

@@ -1,0 +1,55 @@
+import { NextFunction, Request, Response } from 'express';
+import * as paymentService from '../services/payment.service';
+import { sendSuccess } from '../utils/apiResponse';
+
+export async function createPaymentUrl(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = req.user!.userId;
+    const forwarded = req.headers['x-forwarded-for'];
+    const clientIp =
+      (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.ip) || '127.0.0.1';
+    const data = await paymentService.createPaymentUrl(userId, req.body, clientIp);
+    sendSuccess(res, data, 'Khởi tạo giao dịch thanh toán thành công', 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function confirmPayment(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = req.user!.userId;
+    const data = await paymentService.confirmPayment(userId, req.body);
+    sendSuccess(
+      res,
+      data,
+      req.body.success === false ? 'Đã hủy giao dịch thanh toán' : 'Xác nhận thanh toán thành công',
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function vnpayReturn(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await paymentService.handleVnpayReturn(req.query as Record<string, unknown>);
+    sendSuccess(
+      res,
+      data,
+      data.responseCode === '00' ? 'Thanh toán VNPay thành công' : 'Thanh toán VNPay không thành công',
+    );
+  } catch (err) {
+    next(err);
+  }
+}

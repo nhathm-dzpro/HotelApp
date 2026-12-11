@@ -6,6 +6,7 @@ import { AuthNavigator } from './AuthNavigator';
 import { MainTabNavigator } from './MainTabNavigator';
 import { HotelDetailScreen } from '../screens/HotelDetailScreen';
 import { BookingScreen } from '../screens/BookingScreen';
+import { PaymentGatewayScreen } from '../screens/PaymentGatewayScreen';
 import { BookingConfirmedScreen } from '../screens/BookingConfirmedScreen';
 import { FavoritesScreen } from '../screens/FavoritesScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
@@ -32,6 +33,7 @@ export function AppNavigator() {
           <Stack.Screen name="MainTabs" component={MainTabNavigator} />
           <Stack.Screen name="HotelDetail" component={HotelDetailScreen} />
           <Stack.Screen name="Booking" component={BookingScreen} />
+          <Stack.Screen name="PaymentGateway" component={PaymentGatewayScreen} />
           <Stack.Screen name="BookingConfirmed" component={BookingConfirmedScreen} />
           <Stack.Screen name="Favorites" component={FavoritesScreen} />
           <Stack.Screen name="Notifications" component={NotificationsScreen} />

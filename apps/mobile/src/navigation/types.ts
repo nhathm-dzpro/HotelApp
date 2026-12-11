@@ -1,4 +1,5 @@
 import { NavigatorScreenParams } from '@react-navigation/native';
+import { PaymentProvider } from '@hotel-booking/shared';
 
 export type AuthStackParamList = {
   Login: undefined;
@@ -16,6 +17,16 @@ export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList>;
   HotelDetail: { hotelId: number };
   Booking: { hotelId: number; roomId?: number };
+  PaymentGateway: {
+    bookingId: number;
+    bookingCode: string;
+    hotelName: string;
+    roomType: string;
+    checkIn: string;
+    checkOut: string;
+    totalPrice: number;
+    provider: PaymentProvider;
+  };
   BookingConfirmed: {
     bookingId: number;
     bookingCode: string;
@@ -23,6 +34,7 @@ export type RootStackParamList = {
     checkIn: string;
     checkOut: string;
     totalPrice: number;
+    paymentProvider?: PaymentProvider;
   };
   Favorites: undefined;
   Notifications: undefined;

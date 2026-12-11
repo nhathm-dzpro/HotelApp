@@ -13,7 +13,7 @@ import {
 import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/error.middleware';
 
-type BookingWithRelations = PrismaBooking & {
+export type BookingWithRelations = PrismaBooking & {
   room?: {
     roomType: string;
     hotel: {
@@ -26,7 +26,7 @@ type BookingWithRelations = PrismaBooking & {
   payment?: PrismaPayment | null;
 };
 
-function formatBookingCode(id: number): string {
+export function formatBookingCode(id: number): string {
   return `#HB${String(id).padStart(6, '0')}`;
 }
 
@@ -34,7 +34,7 @@ function calculateNights(checkIn: Date, checkOut: Date): number {
   return Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
 }
 
-function mapBooking(
+export function mapBooking(
   record: BookingWithRelations,
   reviewedHotelIds?: Set<number>,
 ): BookingResponse {
@@ -67,15 +67,18 @@ function mapBooking(
           id: record.payment.id,
           bookingId: record.payment.bookingId,
           amount: Number(record.payment.amount),
+          provider: record.payment.provider,
           paymentMethod: record.payment.paymentMethod,
+          transactionRef: record.payment.transactionRef,
           status: record.payment.status,
+          paidAt: record.payment.paidAt ? record.payment.paidAt.toISOString() : null,
           createdAt: record.payment.createdAt.toISOString(),
         }
       : null,
   };
 }
 
-const bookingInclude = {
+export const bookingInclude = {
   room: {
     select: {
       roomType: true,
@@ -112,6 +115,9 @@ export async function createBooking(
     throw new AppError('Khoảng thời gian đặt phòng không hợp lệ', 400);
   }
 
+  const normalizedProvider =
+    input.paymentMethod?.toUpperCase() === 'MOMO' ? 'MOMO' : 'VNPAY';
+
   const created = await prisma.$transaction(async (tx) => {
     const room = await tx.room.findUnique({
       where: { id: input.roomId },
@@ -144,7 +150,7 @@ export async function createBooking(
 
     const totalPrice = Number(room.price) * nights;
 
-    const booking = await tx.booking.create({
+    return tx.booking.create({
       data: {
         userId,
         roomId: room.id,
@@ -152,29 +158,18 @@ export async function createBooking(
         checkOut,
         guestsCount: input.guests,
         totalPrice,
-        status: PrismaBookingStatus.confirmed,
+        status: PrismaBookingStatus.pending,
         payment: {
           create: {
             amount: totalPrice,
-            paymentMethod: input.paymentMethod ?? 'cash',
-            status: PrismaPaymentStatus.paid,
+            provider: normalizedProvider,
+            paymentMethod: normalizedProvider,
+            status: PrismaPaymentStatus.pending,
           },
         },
       },
       include: bookingInclude,
     });
-
-    const hotelName = booking.room?.hotel.name ?? 'khách sạn';
-    await tx.notification.create({
-      data: {
-        userId,
-        title: 'Đặt phòng thành công!',
-        message: `Đơn đặt phòng ${formatBookingCode(booking.id)} tại ${hotelName} (${input.checkIn} → ${input.checkOut}) đã được xác nhận.`,
-        type: 'booking_confirmed',
-      },
-    });
-
-    return booking;
   });
 
   return mapBooking(created);

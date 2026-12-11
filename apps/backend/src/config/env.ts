@@ -9,4 +9,9 @@ export const env = {
   JWT_SECRET: process.env.JWT_SECRET ?? 'dev_secret_change_me',
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN ?? '7d',
   CORS_ORIGIN: process.env.CORS_ORIGIN ?? '*',
+  VNPAY_TMN_CODE: process.env.VNPAY_TMN_CODE ?? '',
+  VNPAY_HASH_SECRET: process.env.VNPAY_HASH_SECRET ?? '',
+  VNPAY_URL: process.env.VNPAY_URL ?? 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+  VNPAY_RETURN_URL:
+    process.env.VNPAY_RETURN_URL ?? 'http://localhost:3000/api/v1/payments/vnpay-return',
 } as const;

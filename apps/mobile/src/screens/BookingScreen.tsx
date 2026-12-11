@@ -12,15 +12,13 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { HotelDetail, Room } from '@hotel-booking/shared';
+import { HotelDetail, PaymentProvider, Room } from '@hotel-booking/shared';
 import { RootStackParamList } from '../navigation/types';
 import { Header } from '../components/Header';
 import { Button } from '../components/Button';
 import { Loading } from '../components/Loading';
 import { hotelService } from '../services/hotel.service';
 import { BookingApiError, useBookingStore } from '../store/bookingStore';
-import { useNotificationStore } from '../store/notificationStore';
-import { sendLocalBookingNotification } from '../utils/notifications';
 import { useAuth } from '../hooks/useAuth';
 import {
   addDaysIso,
@@ -37,6 +35,26 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Booking'>;
 type PickerTarget = 'checkIn' | 'checkOut' | null;
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
+const PAYMENT_OPTIONS: {
+  id: PaymentProvider;
+  title: string;
+  subtitle: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}[] = [
+  {
+    id: 'VNPAY',
+    title: 'VNPay QR / E-Wallet',
+    subtitle: 'Quét mã VNPay QR hoặc thẻ ATM / ngân hàng nội địa',
+    icon: 'qr-code-outline',
+  },
+  {
+    id: 'MOMO',
+    title: 'MoMo Wallet',
+    subtitle: 'Thanh toán nhanh chóng qua ví điện tử MoMo',
+    icon: 'wallet-outline',
+  },
+];
 
 function buildMonthCells(year: number, month: number): (string | null)[] {
   const firstDayOfWeek = new Date(year, month, 1).getDay();
@@ -57,11 +75,11 @@ export function BookingScreen({ route, navigation }: Props) {
   const { logout } = useAuth();
   const createBooking = useBookingStore((s) => s.createBooking);
   const isSubmitting = useBookingStore((s) => s.isLoading);
-  const fetchNotifications = useNotificationStore((s) => s.fetchNotifications);
 
   const [hotel, setHotel] = useState<HotelDetail | null>(null);
   const [loadingHotel, setLoadingHotel] = useState(true);
   const [selectedRoomId, setSelectedRoomId] = useState<number | undefined>(initialRoomId);
+  const [selectedProvider, setSelectedProvider] = useState<PaymentProvider>('VNPAY');
 
   const todayIso = useMemo(() => getTodayIso(), []);
   const [checkIn, setCheckIn] = useState<string>(todayIso);
@@ -159,25 +177,18 @@ export function BookingScreen({ route, navigation }: Props) {
         checkIn,
         checkOut,
         guests,
-        paymentMethod: 'cash',
+        paymentMethod: selectedProvider,
       });
 
-      const resolvedHotelName = booking.hotelName || hotel.name;
-      void sendLocalBookingNotification({
-        bookingCode: booking.bookingCode,
-        hotelName: resolvedHotelName,
-        checkIn: booking.checkIn,
-        checkOut: booking.checkOut,
-      });
-      void fetchNotifications();
-
-      navigation.replace('BookingConfirmed', {
+      navigation.replace('PaymentGateway', {
         bookingId: booking.id,
         bookingCode: booking.bookingCode,
-        hotelName: resolvedHotelName,
+        hotelName: booking.hotelName || hotel.name,
+        roomType: booking.roomType || selectedRoom.roomType,
         checkIn: booking.checkIn,
         checkOut: booking.checkOut,
         totalPrice: booking.totalPrice,
+        provider: selectedProvider,
       });
     } catch (err) {
       if (err instanceof BookingApiError && err.statusCode === 401) {
@@ -356,6 +367,37 @@ export function BookingScreen({ route, navigation }: Props) {
               <Ionicons name="add" size={16} color={COLORS.primary} />
             </TouchableOpacity>
           </View>
+        </View>
+
+        {/* Payment Method Selector */}
+        <Text style={[styles.sectionTitle, styles.paymentSectionTitle]}>Payment Method</Text>
+        <View style={styles.paymentList}>
+          {PAYMENT_OPTIONS.map((option) => {
+            const isSelected = selectedProvider === option.id;
+            return (
+              <TouchableOpacity
+                key={option.id}
+                activeOpacity={0.85}
+                style={[styles.paymentCard, isSelected && styles.paymentCardSelected]}
+                onPress={() => setSelectedProvider(option.id)}
+              >
+                <View style={styles.paymentIconBox}>
+                  <Ionicons name={option.icon} size={20} color={COLORS.primary} />
+                </View>
+                <View style={styles.paymentInfo}>
+                  <Text style={styles.paymentTitle}>{option.title}</Text>
+                  <Text style={styles.paymentSubtitle} numberOfLines={1}>
+                    {option.subtitle}
+                  </Text>
+                </View>
+                <Ionicons
+                  name={isSelected ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={22}
+                  color={isSelected ? COLORS.primary : COLORS.placeholder}
+                />
+              </TouchableOpacity>
+            );
+          })}
         </View>
       </ScrollView>
 
@@ -662,6 +704,48 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     minWidth: 18,
     textAlign: 'center',
+  },
+  paymentSectionTitle: {
+    marginTop: SPACING.xl,
+  },
+  paymentList: {
+    gap: SPACING.sm + 2,
+  },
+  paymentCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.card,
+    borderRadius: BORDER_RADIUS.lg,
+    padding: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: SPACING.md,
+    ...SHADOWS.subtle,
+  },
+  paymentCardSelected: {
+    borderColor: COLORS.primary,
+    borderWidth: 1.5,
+  },
+  paymentIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: BORDER_RADIUS.md,
+    backgroundColor: COLORS.secondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paymentInfo: {
+    flex: 1,
+  },
+  paymentTitle: {
+    ...TYPOGRAPHY.bodyMedium,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  paymentSubtitle: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
   bottomBar: {
     flexDirection: 'row',

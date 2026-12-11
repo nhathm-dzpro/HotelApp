@@ -4,8 +4,11 @@ export interface Payment {
   id: number;
   bookingId: number;
   amount: number;
+  provider: string;
   paymentMethod: string;
+  transactionRef?: string | null;
   status: PaymentStatus;
+  paidAt?: string | null;
   createdAt: string;
 }
 
