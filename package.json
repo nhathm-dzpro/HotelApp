@@ -10,8 +10,10 @@
   "scripts": {
     "dev:backend": "npm run dev --workspace=@hotel-booking/backend",
     "dev:mobile": "npm run start --workspace=@hotel-booking/mobile",
+    "dev:admin": "npm run dev --workspace=apps/admin",
     "build:shared": "npm run build --workspace=@hotel-booking/shared",
     "build:backend": "npm run build --workspace=@hotel-booking/backend",
+    "build:admin": "npm run build --workspace=apps/admin",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present"
   },

@@ -10,6 +10,7 @@ import reviewRoutes from './review.routes';
 import favoriteRoutes from './favorite.routes';
 import notificationRoutes from './notification.routes';
 import paymentRoutes from './payment.routes';
+import adminRoutes from './admin.routes';
 
 const router = Router();
 
@@ -38,6 +39,7 @@ router.use('/reviews', reviewRoutes);
 router.use('/favorites', favoriteRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/payments', paymentRoutes);
+router.use('/admin', adminRoutes);
 router.use('/users', userRoutes);
 
 export default router;

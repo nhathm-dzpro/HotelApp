@@ -6,6 +6,7 @@ export * from './types/hotel.types';
 export * from './types/room.types';
 export * from './types/booking.types';
 export * from './types/notification.types';
+export * from './types/admin.types';
 export * from './types/api.types';
 
 export * from './schemas/auth.schema';

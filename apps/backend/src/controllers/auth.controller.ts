@@ -19,3 +19,12 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
     next(err);
   }
 }
+
+export async function getMe(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const user = await authService.getUserById(req.user!.userId);
+    sendSuccess(res, user, 'Lấy thông tin tài khoản thành công');
+  } catch (err) {
+    next(err);
+  }
+}

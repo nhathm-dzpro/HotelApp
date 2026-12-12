@@ -7,6 +7,11 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum Role {
+  customer
+  admin
+}
+
 enum BookingStatus {
   pending
   confirmed
@@ -27,6 +32,7 @@ model User {
   email         String         @unique @db.VarChar(150)
   password      String         @db.VarChar(255)
   phone         String?        @db.VarChar(20)
+  role          Role           @default(customer)
   createdAt     DateTime       @default(now()) @map("created_at")
 
   bookings      Booking[]

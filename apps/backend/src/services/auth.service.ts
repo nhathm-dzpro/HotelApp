@@ -1,4 +1,4 @@
-import { User as PrismaUser } from '@prisma/client';
+import { Role, User as PrismaUser } from '@prisma/client';
 import {
   AuthResponse,
   LoginInput,
@@ -17,6 +17,7 @@ function mapUser(record: PrismaUser): User {
     fullName: record.fullName,
     email: record.email,
     phone: record.phone,
+    role: record.role,
     createdAt: record.createdAt.toISOString(),
   };
 }
@@ -37,6 +38,7 @@ export async function registerUser(input: RegisterInput): Promise<AuthResponse> 
       email: input.email,
       password: hashedPassword,
       phone: input.phone || null,
+      role: Role.customer,
     },
   });
 
@@ -44,6 +46,7 @@ export async function registerUser(input: RegisterInput): Promise<AuthResponse> 
   const accessToken = signAccessToken({
     userId: user.id,
     email: user.email,
+    role: user.role,
   });
 
   return { user, accessToken };
@@ -66,6 +69,7 @@ export async function loginUser(input: LoginInput): Promise<AuthResponse> {
   const accessToken = signAccessToken({
     userId: user.id,
     email: user.email,
+    role: user.role,
   });
 
   return { user, accessToken };

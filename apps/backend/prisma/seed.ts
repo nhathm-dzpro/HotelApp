@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -6,28 +6,34 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('[SEED] Seeding database...');
 
-  const hashedPassword = await bcrypt.hash('123456', 10);
+  const customerPassword = await bcrypt.hash('123456', 10);
+  const adminPassword = await bcrypt.hash('Admin@123', 10);
 
-  // 1. Seed Users
+  // 1. Seed Users (upsert to preserve existing data)
   const customer = await prisma.user.upsert({
     where: { email: 'customer@example.com' },
     update: {},
     create: {
       fullName: 'Nguyen Van A',
       email: 'customer@example.com',
-      password: hashedPassword,
+      password: customerPassword,
       phone: '0901234567',
+      role: Role.customer,
     },
   });
 
   await prisma.user.upsert({
     where: { email: 'admin@example.com' },
-    update: {},
+    update: {
+      password: adminPassword,
+      role: Role.admin,
+    },
     create: {
-      fullName: 'Admin Hotel',
+      fullName: 'Hotel Admin',
       email: 'admin@example.com',
-      password: hashedPassword,
+      password: adminPassword,
       phone: '0909999999',
+      role: Role.admin,
     },
   });
 
