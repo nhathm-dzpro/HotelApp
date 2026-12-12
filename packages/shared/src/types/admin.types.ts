@@ -1,4 +1,6 @@
 import { BookingStatus, PaymentStatus } from '../constants/bookingStatus';
+import { UserRole } from '../constants/roles';
+import { Room } from './room.types';
 
 export interface DashboardMonthlyStat {
   month: string;
@@ -31,4 +33,48 @@ export interface AdminDashboardResponse {
   };
   monthlyStats: DashboardMonthlyStat[];
   recentBookings: AdminRecentBooking[];
+}
+
+export interface AdminBookingItem extends AdminRecentBooking {
+  guestsCount: number;
+  hotelId: number;
+  roomId: number;
+  paymentProvider?: string | null;
+}
+
+export interface AdminHotelItem {
+  id: number;
+  name: string;
+  city: string;
+  address: string;
+  description?: string | null;
+  rating: number;
+  thumbnailUrl?: string | null;
+  roomsCount: number;
+  reviewsCount: number;
+  minPrice?: number;
+  rooms: Room[];
+  createdAt: string;
+}
+
+export interface AdminUserItem {
+  id: number;
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  role: UserRole;
+  bookingsCount: number;
+  createdAt: string;
+}
+
+export interface AdminReviewItem {
+  id: number;
+  userId: number;
+  userName: string;
+  userEmail: string;
+  hotelId: number;
+  hotelName: string;
+  rating: number;
+  comment?: string | null;
+  createdAt: string;
 }

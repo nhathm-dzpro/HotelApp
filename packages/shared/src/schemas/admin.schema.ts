@@ -1,0 +1,50 @@
+import { z } from 'zod';
+
+export const adminUpdateBookingStatusSchema = z.object({
+  status: z.enum(['pending', 'confirmed', 'completed', 'cancelled']),
+});
+
+export const adminHotelSchema = z.object({
+  name: z.string().trim().min(2, 'Tên khách sạn phải có ít nhất 2 ký tự').max(150),
+  city: z.string().trim().min(2, 'Thành phố phải có ít nhất 2 ký tự').max(100),
+  address: z.string().trim().min(4, 'Địa chỉ phải có ít nhất 4 ký tự').max(500),
+  description: z.string().trim().max(3000).optional().or(z.literal('')),
+  rating: z.coerce.number().min(0).max(5).optional().default(4.5),
+  thumbnailUrl: z
+    .string()
+    .trim()
+    .url('URL ảnh bìa không hợp lệ')
+    .max(255)
+    .optional()
+    .or(z.literal('')),
+});
+
+export const adminRoomSchema = z.object({
+  roomType: z.string().trim().min(2, 'Tên loại phòng phải có ít nhất 2 ký tự').max(100),
+  price: z.coerce.number().positive('Giá phòng phải lớn hơn 0'),
+  capacity: z.coerce.number().int().min(1, 'Sức chứa tối thiểu là 1').max(20),
+  quantity: z.coerce.number().int().min(1, 'Số lượng phòng tối thiểu là 1').max(500),
+  imageUrl: z
+    .string()
+    .trim()
+    .url('URL ảnh phòng không hợp lệ')
+    .max(255)
+    .optional()
+    .or(z.literal('')),
+});
+
+export const adminUpdateUserSchema = z.object({
+  fullName: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự').max(100),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^[0-9+\-\s]{9,15}$/, 'Số điện thoại không hợp lệ')
+    .optional()
+    .or(z.literal('')),
+  role: z.enum(['customer', 'admin']),
+});
+
+export type AdminUpdateBookingStatusRequest = z.infer<typeof adminUpdateBookingStatusSchema>;
+export type AdminHotelRequest = z.infer<typeof adminHotelSchema>;
+export type AdminRoomRequest = z.infer<typeof adminRoomSchema>;
+export type AdminUpdateUserRequest = z.infer<typeof adminUpdateUserSchema>;

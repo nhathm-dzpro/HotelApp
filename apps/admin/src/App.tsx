@@ -3,7 +3,10 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { PlaceholderPage } from './pages/PlaceholderPage';
+import { BookingsPage } from './pages/BookingsPage';
+import { HotelsPage } from './pages/HotelsPage';
+import { UsersPage } from './pages/UsersPage';
+import { ReviewsPage } from './pages/ReviewsPage';
 import { useAuthStore } from './store/authStore';
 
 function RequireAdmin({ children }: { children: React.ReactNode }) {
@@ -45,42 +48,10 @@ export default function App() {
       >
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
-        <Route
-          path="bookings"
-          element={
-            <PlaceholderPage
-              title="Bookings"
-              description="Quản lý danh sách và cập nhật trạng thái đơn đặt phòng"
-            />
-          }
-        />
-        <Route
-          path="hotels"
-          element={
-            <PlaceholderPage
-              title="Hotels & Rooms"
-              description="Quản lý danh sách khách sạn và các loại phòng"
-            />
-          }
-        />
-        <Route
-          path="users"
-          element={
-            <PlaceholderPage
-              title="Users"
-              description="Quản lý tài khoản khách hàng và phân quyền"
-            />
-          }
-        />
-        <Route
-          path="reviews"
-          element={
-            <PlaceholderPage
-              title="Reviews"
-              description="Kiểm duyệt và quản lý đánh giá của khách hàng"
-            />
-          }
-        />
+        <Route path="bookings" element={<BookingsPage />} />
+        <Route path="hotels" element={<HotelsPage />} />
+        <Route path="users" element={<UsersPage />} />
+        <Route path="reviews" element={<ReviewsPage />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/dashboard" replace />} />

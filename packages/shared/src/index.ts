@@ -13,3 +13,4 @@ export * from './schemas/auth.schema';
 export * from './schemas/booking.schema';
 export * from './schemas/review.schema';
 export * from './schemas/payment.schema';
+export * from './schemas/admin.schema';
