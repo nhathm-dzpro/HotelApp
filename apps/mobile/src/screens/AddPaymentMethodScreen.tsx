@@ -24,6 +24,7 @@ import { ScreenWrapper } from '../components/ScreenWrapper';
 import { Header } from '../components/Header';
 import { Input } from '../components/Input';
 import { Button } from '../components/Button';
+import { ProviderCard } from '../components/ProviderCard';
 import { paymentMethodService } from '../services/paymentMethod.service';
 import { usePaymentMethodStore } from '../store/paymentMethodStore';
 import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
@@ -57,6 +58,10 @@ export function AddPaymentMethodScreen({ navigation }: Props) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const providers = type === 'BANK' ? BANK_PROVIDERS : EWALLET_PROVIDERS;
+  const providerRows: (typeof providers)[] = [];
+  for (let i = 0; i < providers.length; i += 3) {
+    providerRows.push(providers.slice(i, i + 3));
+  }
 
   const handleSwitchType = (nextType: PaymentMethodType) => {
     setType(nextType);
@@ -93,6 +98,7 @@ export function AddPaymentMethodScreen({ navigation }: Props) {
           | 'MB'
           | 'BIDV'
           | 'ACB'
+          | 'TPB'
           | 'MOMO'
           | 'ZALOPAY'
           | 'VNPAY',
@@ -212,40 +218,29 @@ export function AddPaymentMethodScreen({ navigation }: Props) {
                 </TouchableOpacity>
               </View>
 
-              {/* Provider Selector Chips */}
+              {/* Provider 3-Column Grid */}
               <Text style={styles.sectionLabel}>
                 {type === 'BANK' ? 'Chọn ngân hàng' : 'Chọn ví điện tử'}
               </Text>
               <View style={styles.providerGrid}>
-                {providers.map((item) => {
-                  const selected = providerCode === item.code;
-                  return (
-                    <TouchableOpacity
-                      key={item.code}
-                      activeOpacity={0.85}
-                      style={[styles.providerChip, selected && styles.providerChipSelected]}
-                      onPress={() => setProviderCode(item.code)}
-                    >
-                      <Text
-                        style={[
-                          styles.providerChipCode,
-                          selected && styles.providerChipCodeSelected,
-                        ]}
-                      >
-                        {item.code}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.providerChipName,
-                          selected && styles.providerChipNameSelected,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {item.name}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                {providerRows.map((row, rowIndex) => (
+                  <View key={`row-${rowIndex}`} style={styles.providerRow}>
+                    {row.map((item) => (
+                      <ProviderCard
+                        key={item.code}
+                        code={item.code}
+                        name={item.name}
+                        selected={providerCode === item.code}
+                        onPress={() => setProviderCode(item.code)}
+                      />
+                    ))}
+                    {row.length < 3
+                      ? Array.from({ length: 3 - row.length }).map((_, fillerIdx) => (
+                          <View key={`filler-${fillerIdx}`} style={styles.providerFiller} />
+                        ))
+                      : null}
+                  </View>
+                ))}
               </View>
 
               {/* Account Details Form */}
@@ -427,42 +422,15 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   providerGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
+    gap: 10,
     marginBottom: SPACING.lg,
   },
-  providerChip: {
-    width: '31%',
-    backgroundColor: COLORS.surface,
-    borderRadius: BORDER_RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: SPACING.sm + 2,
-    paddingHorizontal: SPACING.sm,
-    alignItems: 'center',
+  providerRow: {
+    flexDirection: 'row',
+    gap: 10,
   },
-  providerChipSelected: {
-    borderColor: COLORS.primary,
-    borderWidth: 1.5,
-    backgroundColor: COLORS.secondary,
-  },
-  providerChipCode: {
-    ...TYPOGRAPHY.caption,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  providerChipCodeSelected: {
-    color: COLORS.primary,
-  },
-  providerChipName: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-  },
-  providerChipNameSelected: {
-    color: COLORS.primary,
-    fontWeight: '600',
+  providerFiller: {
+    flex: 1,
   },
   formCard: {
     backgroundColor: COLORS.card,

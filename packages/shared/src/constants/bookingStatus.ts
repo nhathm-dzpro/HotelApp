@@ -53,6 +53,7 @@ export const BANK_PROVIDERS: ProviderOption[] = [
   { code: 'MB', name: 'MB Bank', type: 'BANK' },
   { code: 'BIDV', name: 'BIDV', type: 'BANK' },
   { code: 'ACB', name: 'ACB', type: 'BANK' },
+  { code: 'TPB', name: 'TPBank', type: 'BANK' },
 ];
 
 export const EWALLET_PROVIDERS: ProviderOption[] = [

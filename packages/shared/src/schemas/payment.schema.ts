@@ -13,7 +13,7 @@ export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[keyof typeof PAYMENT_PR
 export const initiateLinkPaymentMethodSchema = z
   .object({
     type: z.enum(['BANK', 'EWALLET']),
-    providerCode: z.enum(['VCB', 'TCB', 'MB', 'BIDV', 'ACB', 'MOMO', 'ZALOPAY', 'VNPAY']),
+    providerCode: z.enum(['VCB', 'TCB', 'MB', 'BIDV', 'ACB', 'TPB', 'MOMO', 'ZALOPAY', 'VNPAY']),
     accountNumber: z
       .string()
       .trim()
@@ -33,7 +33,7 @@ export const initiateLinkPaymentMethodSchema = z
   .refine(
     (data) => {
       if (data.type === 'BANK') {
-        return ['VCB', 'TCB', 'MB', 'BIDV', 'ACB'].includes(data.providerCode);
+        return ['VCB', 'TCB', 'MB', 'BIDV', 'ACB', 'TPB'].includes(data.providerCode);
       }
       return ['MOMO', 'ZALOPAY', 'VNPAY'].includes(data.providerCode);
     },
