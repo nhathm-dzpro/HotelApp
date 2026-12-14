@@ -12,9 +12,8 @@ import { formatShortDate } from '../utils/formatDate';
 type Props = NativeStackScreenProps<RootStackParamList, 'BookingConfirmed'>;
 
 export function BookingConfirmedScreen({ route, navigation }: Props) {
-  const { bookingCode, hotelName, checkIn, checkOut, totalPrice, paymentProvider } = route.params;
-  const paidViaLabel =
-    paymentProvider === 'MOMO' ? 'Paid via MoMo' : 'Paid via VNPay';
+  const { bookingCode, hotelName, checkIn, checkOut, totalPrice, paymentLabel } = route.params;
+  const paidViaLabel = `Paid via ${paymentLabel || 'VNPay'}`;
 
   return (
     <ScreenWrapper style={styles.container}>
@@ -30,7 +29,9 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
           <Text style={styles.cardHeading}>Booking Details</Text>
           <View style={styles.paidBadge}>
             <Ionicons name="checkmark-circle" size={13} color={COLORS.success} />
-            <Text style={styles.paidBadgeText}>{paidViaLabel}</Text>
+            <Text style={styles.paidBadgeText} numberOfLines={1}>
+              Paid
+            </Text>
           </View>
         </View>
 
@@ -58,7 +59,9 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
 
         <View style={styles.row}>
           <Text style={styles.label}>Payment</Text>
-          <Text style={styles.paidValue}>{paidViaLabel}</Text>
+          <Text style={styles.paidValue} numberOfLines={1}>
+            {paidViaLabel}
+          </Text>
         </View>
 
         <View style={styles.divider} />
@@ -174,6 +177,7 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.bodySmall,
     color: COLORS.success,
     fontWeight: '700',
+    flexShrink: 1,
     textAlign: 'right',
   },
   divider: {

@@ -8,10 +8,16 @@ import {
 import { apiClient } from './api';
 
 export const paymentService = {
-  async createPaymentUrl(payload: CreatePaymentUrlRequest): Promise<CreatePaymentUrlResponse> {
+  async createPaymentUrl(
+    payload: CreatePaymentUrlRequest,
+    idempotencyKey?: string,
+  ): Promise<CreatePaymentUrlResponse> {
     const res = await apiClient.post<ApiResponse<CreatePaymentUrlResponse>>(
       '/payments/create-url',
       payload,
+      {
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      },
     );
     return res.data.data!;
   },

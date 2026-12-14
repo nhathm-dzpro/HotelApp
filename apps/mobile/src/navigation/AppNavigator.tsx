@@ -10,6 +10,8 @@ import { PaymentGatewayScreen } from '../screens/PaymentGatewayScreen';
 import { BookingConfirmedScreen } from '../screens/BookingConfirmedScreen';
 import { FavoritesScreen } from '../screens/FavoritesScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
+import { PaymentMethodsScreen } from '../screens/PaymentMethodsScreen';
+import { AddPaymentMethodScreen } from '../screens/AddPaymentMethodScreen';
 import { Loading } from '../components/Loading';
 import { useAuth } from '../hooks/useAuth';
 
@@ -37,6 +39,8 @@ export function AppNavigator() {
           <Stack.Screen name="BookingConfirmed" component={BookingConfirmedScreen} />
           <Stack.Screen name="Favorites" component={FavoritesScreen} />
           <Stack.Screen name="Notifications" component={NotificationsScreen} />
+          <Stack.Screen name="PaymentMethods" component={PaymentMethodsScreen} />
+          <Stack.Screen name="AddPaymentMethod" component={AddPaymentMethodScreen} />
         </Stack.Navigator>
       ) : (
         <AuthNavigator />

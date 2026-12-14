@@ -28,14 +28,18 @@ function getBookingBadge(status: BookingStatus) {
 
 function getPaymentBadge(status?: string | null, provider?: string | null) {
   const providerSuffix = provider ? ` · ${provider}` : '';
-  if (status === 'paid') {
+  const normalized = status?.toUpperCase();
+  if (normalized === 'SUCCEEDED' || normalized === 'PAID') {
     return { label: `Đã thanh toán${providerSuffix}`, cls: 'bg-[#E8F7EF] text-[#16A36A]' };
   }
-  if (status === 'refunded') {
-    return { label: 'Đã hoàn tiền', cls: 'bg-[#E8EEFF] text-[#123D7A]' };
+  if (normalized === 'CANCELLED') {
+    return { label: 'Đã hủy thanh toán', cls: 'bg-[#F5F7FC] text-[#5B677D]' };
   }
-  if (status === 'failed') {
+  if (normalized === 'FAILED') {
     return { label: 'Thất bại', cls: 'bg-[#FDECEC] text-[#E54848]' };
+  }
+  if (normalized === 'PROCESSING') {
+    return { label: `Đang xử lý${providerSuffix}`, cls: 'bg-[#E8EEFF] text-[#123D7A]' };
   }
   return { label: `Chưa thanh toán${providerSuffix}`, cls: 'bg-[#F5F7FC] text-[#5B677D]' };
 }

@@ -123,7 +123,7 @@ export function ProfileScreen() {
       key: 'payments',
       label: 'Payment Methods',
       icon: 'card-outline',
-      onPress: () => handleComingSoon('Payment Methods'),
+      onPress: () => navigation.navigate('PaymentMethods'),
     },
     {
       key: 'password',

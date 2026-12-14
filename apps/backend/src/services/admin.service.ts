@@ -1,7 +1,9 @@
+import crypto from 'crypto';
 import {
   BookingStatus as PrismaBookingStatus,
   PaymentStatus as PrismaPaymentStatus,
   Prisma,
+  RefundStatus as PrismaRefundStatus,
   Role,
 } from '@prisma/client';
 import {
@@ -71,7 +73,7 @@ export async function getAdminDashboard(): Promise<AdminDashboardResponse> {
     paidPaymentsInWindow,
   ] = await Promise.all([
     prisma.payment.aggregate({
-      where: { status: PrismaPaymentStatus.paid },
+      where: { status: PrismaPaymentStatus.SUCCEEDED },
       _sum: { amount: true },
     }),
     prisma.booking.count(),
@@ -88,7 +90,10 @@ export async function getAdminDashboard(): Promise<AdminDashboardResponse> {
             hotel: { select: { name: true } },
           },
         },
-        payment: { select: { status: true } },
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          select: { status: true },
+        },
       },
     }),
     prisma.booking.findMany({
@@ -97,7 +102,7 @@ export async function getAdminDashboard(): Promise<AdminDashboardResponse> {
     }),
     prisma.payment.findMany({
       where: {
-        status: PrismaPaymentStatus.paid,
+        status: PrismaPaymentStatus.SUCCEEDED,
         createdAt: { gte: rangeStart },
       },
       select: {
@@ -135,20 +140,24 @@ export async function getAdminDashboard(): Promise<AdminDashboardResponse> {
     }
   }
 
-  const recentBookings: AdminRecentBooking[] = recentBookingsRaw.map((b) => ({
-    id: b.id,
-    bookingCode: formatBookingCode(b.id),
-    customerName: b.user.fullName,
-    customerEmail: b.user.email,
-    hotelName: b.room.hotel.name,
-    roomType: b.room.roomType,
-    checkIn: b.checkIn.toISOString().slice(0, 10),
-    checkOut: b.checkOut.toISOString().slice(0, 10),
-    totalPrice: Number(b.totalPrice),
-    status: b.status,
-    paymentStatus: b.payment?.status ?? null,
-    createdAt: b.createdAt.toISOString(),
-  }));
+  const recentBookings: AdminRecentBooking[] = recentBookingsRaw.map((b) => {
+    const primaryPayment =
+      b.payments.find((p) => p.status === PrismaPaymentStatus.SUCCEEDED) ?? b.payments[0] ?? null;
+    return {
+      id: b.id,
+      bookingCode: formatBookingCode(b.id),
+      customerName: b.user.fullName,
+      customerEmail: b.user.email,
+      hotelName: b.room.hotel.name,
+      roomType: b.room.roomType,
+      checkIn: b.checkIn.toISOString().slice(0, 10),
+      checkOut: b.checkOut.toISOString().slice(0, 10),
+      totalPrice: Number(b.totalPrice),
+      status: b.status,
+      paymentStatus: primaryPayment?.status ?? null,
+      createdAt: b.createdAt.toISOString(),
+    };
+  });
 
   return {
     summary: {
@@ -215,7 +224,10 @@ export async function listAdminBookings(params: {
             hotel: { select: { id: true, name: true } },
           },
         },
-        payment: { select: { status: true, provider: true } },
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          select: { status: true, provider: true },
+        },
       },
       orderBy: { createdAt: 'desc' },
       take: limit,
@@ -223,24 +235,28 @@ export async function listAdminBookings(params: {
     }),
   ]);
 
-  const items: AdminBookingItem[] = records.map((b) => ({
-    id: b.id,
-    bookingCode: formatBookingCode(b.id),
-    customerName: b.user.fullName,
-    customerEmail: b.user.email,
-    hotelId: b.room.hotel.id,
-    hotelName: b.room.hotel.name,
-    roomId: b.room.id,
-    roomType: b.room.roomType,
-    guestsCount: b.guestsCount,
-    checkIn: b.checkIn.toISOString().slice(0, 10),
-    checkOut: b.checkOut.toISOString().slice(0, 10),
-    totalPrice: Number(b.totalPrice),
-    status: b.status,
-    paymentStatus: b.payment?.status ?? null,
-    paymentProvider: b.payment?.provider ?? null,
-    createdAt: b.createdAt.toISOString(),
-  }));
+  const items: AdminBookingItem[] = records.map((b) => {
+    const primaryPayment =
+      b.payments.find((p) => p.status === PrismaPaymentStatus.SUCCEEDED) ?? b.payments[0] ?? null;
+    return {
+      id: b.id,
+      bookingCode: formatBookingCode(b.id),
+      customerName: b.user.fullName,
+      customerEmail: b.user.email,
+      hotelId: b.room.hotel.id,
+      hotelName: b.room.hotel.name,
+      roomId: b.room.id,
+      roomType: b.room.roomType,
+      guestsCount: b.guestsCount,
+      checkIn: b.checkIn.toISOString().slice(0, 10),
+      checkOut: b.checkOut.toISOString().slice(0, 10),
+      totalPrice: Number(b.totalPrice),
+      status: b.status,
+      paymentStatus: primaryPayment?.status ?? null,
+      paymentProvider: primaryPayment?.provider ?? null,
+      createdAt: b.createdAt.toISOString(),
+    };
+  });
 
   return {
     items,
@@ -271,7 +287,7 @@ export async function updateAdminBookingStatus(
             hotel: { select: { id: true, name: true } },
           },
         },
-        payment: true,
+        payments: { orderBy: { createdAt: 'desc' } },
       },
     });
 
@@ -280,26 +296,59 @@ export async function updateAdminBookingStatus(
     }
 
     const nextStatus = input.status as PrismaBookingStatus;
+    const succeededPayment = existing.payments.find(
+      (p) => p.status === PrismaPaymentStatus.SUCCEEDED,
+    );
+    const pendingPayment = existing.payments.find(
+      (p) => p.status === PrismaPaymentStatus.PENDING,
+    );
 
-    if (existing.payment) {
-      if (
-        nextStatus === PrismaBookingStatus.cancelled &&
-        existing.payment.status === PrismaPaymentStatus.paid
-      ) {
-        await tx.payment.update({
-          where: { id: existing.payment.id },
-          data: { status: PrismaPaymentStatus.refunded },
+    if (nextStatus === PrismaBookingStatus.cancelled && succeededPayment) {
+      const refundedAgg = await tx.refund.aggregate({
+        where: {
+          paymentId: succeededPayment.id,
+          status: {
+            in: [
+              PrismaRefundStatus.PENDING,
+              PrismaRefundStatus.PROCESSING,
+              PrismaRefundStatus.SUCCEEDED,
+            ],
+          },
+        },
+        _sum: { amount: true },
+      });
+
+      const alreadyRefunded = refundedAgg._sum.amount ?? 0;
+      const remaining = succeededPayment.amount - alreadyRefunded;
+      if (remaining > 0 && alreadyRefunded + remaining <= succeededPayment.amount) {
+        const refundKey = `rfnd_admin_b${existing.id}_p${succeededPayment.id}`;
+        const existingRefund = await tx.refund.findUnique({
+          where: { idempotencyKey: refundKey },
         });
-      } else if (
-        (nextStatus === PrismaBookingStatus.confirmed ||
-          nextStatus === PrismaBookingStatus.completed) &&
-        existing.payment.status === PrismaPaymentStatus.pending
-      ) {
-        await tx.payment.update({
-          where: { id: existing.payment.id },
-          data: { status: PrismaPaymentStatus.paid, paidAt: new Date() },
-        });
+        if (!existingRefund) {
+          await tx.refund.create({
+            data: {
+              paymentId: succeededPayment.id,
+              providerRefundId: `RF_${crypto.randomUUID().replace(/-/g, '').slice(0, 14).toUpperCase()}`,
+              amount: remaining,
+              currency: succeededPayment.currency,
+              status: PrismaRefundStatus.SUCCEEDED,
+              reason: 'Quản trị viên hủy đơn đặt phòng',
+              idempotencyKey: refundKey,
+            },
+          });
+        }
       }
+    } else if (
+      (nextStatus === PrismaBookingStatus.confirmed ||
+        nextStatus === PrismaBookingStatus.completed) &&
+      pendingPayment &&
+      !succeededPayment
+    ) {
+      await tx.payment.update({
+        where: { id: pendingPayment.id },
+        data: { status: PrismaPaymentStatus.SUCCEEDED, paidAt: new Date() },
+      });
     }
 
     const saved = await tx.booking.update({
@@ -314,7 +363,10 @@ export async function updateAdminBookingStatus(
             hotel: { select: { id: true, name: true } },
           },
         },
-        payment: { select: { status: true, provider: true } },
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          select: { status: true, provider: true },
+        },
       },
     });
 
@@ -336,6 +388,11 @@ export async function updateAdminBookingStatus(
     return saved;
   });
 
+  const primaryPayment =
+    updated.payments.find((p) => p.status === PrismaPaymentStatus.SUCCEEDED) ??
+    updated.payments[0] ??
+    null;
+
   return {
     id: updated.id,
     bookingCode: formatBookingCode(updated.id),
@@ -350,8 +407,8 @@ export async function updateAdminBookingStatus(
     checkOut: updated.checkOut.toISOString().slice(0, 10),
     totalPrice: Number(updated.totalPrice),
     status: updated.status,
-    paymentStatus: updated.payment?.status ?? null,
-    paymentProvider: updated.payment?.provider ?? null,
+    paymentStatus: primaryPayment?.status ?? null,
+    paymentProvider: primaryPayment?.provider ?? null,
     createdAt: updated.createdAt.toISOString(),
   };
 }

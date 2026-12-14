@@ -2,19 +2,23 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Image,
+  KeyboardAvoidingView,
   Linking,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import axios from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CreatePaymentUrlResponse } from '@hotel-booking/shared';
+import { ApiResponse, CreatePaymentUrlResponse } from '@hotel-booking/shared';
 import { RootStackParamList } from '../navigation/types';
 import { Header } from '../components/Header';
+import { Input } from '../components/Input';
 import { Button } from '../components/Button';
 import { Loading } from '../components/Loading';
 import { paymentService } from '../services/payment.service';
@@ -33,9 +37,27 @@ function formatCountdown(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function extractMsg(error: unknown, fallback: string): string {
+  if (axios.isAxiosError<ApiResponse>(error)) {
+    return error.response?.data?.message || error.message || fallback;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
 export function PaymentGatewayScreen({ route, navigation }: Props) {
-  const { bookingId, bookingCode, hotelName, checkIn, checkOut, totalPrice, provider } =
-    route.params;
+  const {
+    bookingId,
+    bookingCode,
+    hotelName,
+    totalPrice,
+    provider,
+    providerLabel,
+    paymentMethodId,
+    maskedAccount,
+    accountHolder,
+    idempotencyKey,
+  } = route.params;
 
   const fetchBookings = useBookingStore((s) => s.fetchBookings);
   const fetchNotifications = useNotificationStore((s) => s.fetchNotifications);
@@ -46,12 +68,24 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
   const [cancelling, setCancelling] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(15 * 60);
 
-  const providerLabel = provider === 'MOMO' ? 'MoMo Wallet' : 'VNPay QR / E-Wallet';
+  // OTP state for linked Bank / E-Wallet 1-touch payment
+  const [otp, setOtp] = useState('');
+  const [otpError, setOtpError] = useState<string | undefined>(undefined);
+
+  const isLinkedAccount = Boolean(paymentMethodId || paymentData?.mode === 'linked_account');
 
   useEffect(() => {
     let active = true;
     paymentService
-      .createPaymentUrl({ bookingId, provider })
+      .createPaymentUrl(
+        {
+          bookingId,
+          provider,
+          paymentMethodId,
+          idempotencyKey,
+        },
+        idempotencyKey,
+      )
       .then((res) => {
         if (!active) return;
         setPaymentData(res);
@@ -62,8 +96,13 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
         if (!active) return;
         Alert.alert(
           'Không thể khởi tạo thanh toán',
-          err instanceof Error ? err.message : 'Vui lòng thử lại sau.',
-          [{ text: 'Quay lại', onPress: () => navigation.replace('MainTabs', { screen: 'MyBookings' }) }],
+          extractMsg(err, 'Vui lòng thử lại sau.'),
+          [
+            {
+              text: 'Quay lại',
+              onPress: () => navigation.replace('MainTabs', { screen: 'MyBookings' }),
+            },
+          ],
         );
       })
       .finally(() => {
@@ -73,7 +112,7 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
     return () => {
       active = false;
     };
-  }, [bookingId, provider, navigation]);
+  }, [bookingId, provider, paymentMethodId, idempotencyKey, navigation]);
 
   useEffect(() => {
     if (initializing || secondsLeft <= 0) return;
@@ -88,18 +127,28 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
     return `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(content)}`;
   }, [paymentData?.qrContent, provider, bookingCode, totalPrice]);
 
-  const handleConfirmSuccess = async () => {
+  const handleConfirmPayment = async () => {
     if (!paymentData) return;
     if (secondsLeft <= 0) {
       Alert.alert('Hết thời gian thanh toán', 'Phiên giao dịch đã hết hạn 15 phút.');
       return;
     }
 
+    if (isLinkedAccount) {
+      if (!/^[0-9]{6}$/.test(otp.trim())) {
+        setOtpError('Vui lòng nhập đủ 6 chữ số mã OTP xác thực.');
+        return;
+      }
+      setOtpError(undefined);
+    }
+
     setSubmitting(true);
     try {
       const confirmed = await paymentService.confirmPayment({
         bookingId,
+        paymentId: paymentData.paymentId,
         transactionRef: paymentData.transactionRef,
+        otp: isLinkedAccount ? otp.trim() : undefined,
         success: true,
       });
 
@@ -120,13 +169,15 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
         checkIn: confirmed.checkIn,
         checkOut: confirmed.checkOut,
         totalPrice: confirmed.totalPrice,
-        paymentProvider: provider,
+        paymentLabel: confirmed.payment?.paymentMethod || providerLabel,
       });
     } catch (err) {
-      Alert.alert(
-        'Xác nhận thanh toán thất bại',
-        err instanceof Error ? err.message : 'Vui lòng thử lại.',
-      );
+      const msg = extractMsg(err, 'Xác nhận thanh toán thất bại.');
+      if (isLinkedAccount) {
+        setOtpError(msg);
+      } else {
+        Alert.alert('Thanh toán thất bại', msg);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -150,13 +201,14 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
             try {
               await paymentService.confirmPayment({
                 bookingId,
+                paymentId: paymentData.paymentId,
                 transactionRef: paymentData.transactionRef,
                 success: false,
               });
               void fetchBookings();
               void fetchNotifications();
             } catch {
-              // Navigate back cleanly even if already cancelled
+              // Navigate back cleanly
             } finally {
               setCancelling(false);
               navigation.replace('MainTabs', { screen: 'MyBookings' });
@@ -182,111 +234,167 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <View style={styles.headerWrap}>
-        <Header title="Payment Gateway" onBack={handleCancelPayment} />
+        <Header
+          title={isLinkedAccount ? '1-Touch Payment' : 'Payment Gateway'}
+          onBack={handleCancelPayment}
+        />
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* Top Provider & Countdown Bar */}
-        <View style={styles.statusStrip}>
-          <View style={styles.providerBadge}>
-            <Ionicons
-              name={provider === 'MOMO' ? 'wallet-outline' : 'qr-code-outline'}
-              size={15}
-              color={COLORS.primary}
-            />
-            <Text style={styles.providerBadgeText}>{providerLabel}</Text>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.scrollContent}
+        >
+          {/* Top Provider & Countdown Bar */}
+          <View style={styles.statusStrip}>
+            <View style={styles.providerBadge}>
+              <Ionicons
+                name={isLinkedAccount ? 'shield-checkmark-outline' : 'qr-code-outline'}
+                size={15}
+                color={COLORS.primary}
+              />
+              <Text style={styles.providerBadgeText} numberOfLines={1}>
+                {providerLabel}
+              </Text>
+            </View>
+
+            <View style={[styles.timerPill, secondsLeft < 180 && styles.timerPillUrgent]}>
+              <Ionicons
+                name="time-outline"
+                size={15}
+                color={secondsLeft < 180 ? COLORS.error : COLORS.primary}
+              />
+              <Text style={[styles.timerText, secondsLeft < 180 && styles.timerTextUrgent]}>
+                {formatCountdown(secondsLeft)}
+              </Text>
+            </View>
           </View>
 
-          <View style={[styles.timerPill, secondsLeft < 180 && styles.timerPillUrgent]}>
-            <Ionicons
-              name="time-outline"
-              size={15}
-              color={secondsLeft < 180 ? COLORS.error : COLORS.primary}
-            />
-            <Text
-              style={[styles.timerText, secondsLeft < 180 && styles.timerTextUrgent]}
-            >
-              {formatCountdown(secondsLeft)}
+          {/* Amount & Order Summary Card */}
+          <View style={styles.card}>
+            <Text style={styles.amountCaption}>Total Amount ({paymentData?.currency ?? 'VND'})</Text>
+            <Text style={styles.amountValue}>
+              {formatCurrency(paymentData?.amount ?? totalPrice)}
             </Text>
-          </View>
-        </View>
 
-        {/* Amount & Order Summary Card */}
-        <View style={styles.card}>
-          <Text style={styles.amountCaption}>Total Amount</Text>
-          <Text style={styles.amountValue}>{formatCurrency(paymentData?.amount ?? totalPrice)}</Text>
+            <View style={styles.divider} />
 
-          <View style={styles.divider} />
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Booking ID</Text>
+              <Text style={styles.infoValue}>{bookingCode}</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Hotel</Text>
+              <Text style={styles.infoValue} numberOfLines={1}>
+                {hotelName}
+              </Text>
+            </View>
+            <View style={styles.infoRowLast}>
+              <Text style={styles.infoLabel}>Transaction Ref</Text>
+              <Text style={styles.infoValue} numberOfLines={1}>
+                {paymentData?.transactionRef ?? '—'}
+              </Text>
+            </View>
+          </View>
 
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Booking ID</Text>
-            <Text style={styles.infoValue}>{bookingCode}</Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Hotel</Text>
-            <Text style={styles.infoValue} numberOfLines={1}>
-              {hotelName}
-            </Text>
-          </View>
-          <View style={styles.infoRowLast}>
-            <Text style={styles.infoLabel}>Transaction Ref</Text>
-            <Text style={styles.infoValue} numberOfLines={1}>
-              {paymentData?.transactionRef ?? '—'}
-            </Text>
-          </View>
-        </View>
+          {isLinkedAccount ? (
+            /* Linked Bank / E-Wallet 1-Touch OTP Card */
+            <View style={styles.card}>
+              <View style={styles.linkedHeader}>
+                <View style={styles.linkedIconBox}>
+                  <Ionicons name="card-outline" size={22} color={COLORS.primary} />
+                </View>
+                <View style={styles.linkedInfo}>
+                  <Text style={styles.linkedName}>
+                    {paymentData?.providerName ?? providerLabel}
+                  </Text>
+                  <Text style={styles.linkedAccount}>
+                    {paymentData?.maskedAccount ?? maskedAccount} ·{' '}
+                    {paymentData?.accountHolder ?? accountHolder}
+                  </Text>
+                </View>
+              </View>
 
-        {/* QR Code Card */}
-        <View style={[styles.card, styles.qrCard]}>
-          <Text style={styles.qrTitle}>Scan QR to Pay</Text>
-          <View style={styles.qrFrame}>
-            <Image source={{ uri: qrImageUrl }} style={styles.qrImage} />
-          </View>
-          <Text style={styles.qrHint}>
-            Quét mã QR bằng ứng dụng ngân hàng / {provider === 'MOMO' ? 'MoMo' : 'VNPay'} hoặc xác
-            nhận mô phỏng Sandbox bên dưới.
-          </Text>
+              <View style={styles.sandboxOtpBanner}>
+                <Text style={styles.sandboxOtpText}>
+                  Nhập mã OTP từ ngân hàng/ví để xác nhận thanh toán (Mã test Sandbox:{' '}
+                  <Text style={styles.boldText}>123456</Text>)
+                </Text>
+              </View>
 
-          {paymentData?.mode === 'vnpay_sandbox' ? (
-            <TouchableOpacity
-              activeOpacity={0.75}
-              style={styles.externalLinkBtn}
-              onPress={() => void handleOpenExternalVnpay()}
-            >
-              <Ionicons name="open-outline" size={16} color={COLORS.accent} />
-              <Text style={styles.externalLinkText}>Open VNPay Sandbox Web</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        {/* Sandbox Test Card Credentials */}
-        <View style={styles.sandboxBox}>
-          <View style={styles.sandboxHeader}>
-            <Ionicons name="shield-checkmark-outline" size={16} color={COLORS.primary} />
-            <Text style={styles.sandboxTitle}>Sandbox Test Credentials</Text>
-          </View>
-          {provider === 'VNPAY' ? (
-            <View style={styles.sandboxLines}>
-              <Text style={styles.sandboxLine}>Bank: NCB • Card: 9704198526191432198</Text>
-              <Text style={styles.sandboxLine}>Holder: NGUYEN VAN A • Issue: 07/15 • OTP: 123456</Text>
+              <Input
+                label="Mã xác thực OTP (6 chữ số)"
+                leftIcon="key-outline"
+                keyboardType="number-pad"
+                maxLength={6}
+                value={otp}
+                onChangeText={setOtp}
+                error={otpError}
+                placeholder="123456"
+              />
             </View>
           ) : (
-            <View style={styles.sandboxLines}>
-              <Text style={styles.sandboxLine}>MoMo Sandbox Wallet • Phone: 0901234567</Text>
-              <Text style={styles.sandboxLine}>PIN / OTP: 123456</Text>
-            </View>
+            /* QR Gateway Card + Sandbox Credentials */
+            <>
+              <View style={[styles.card, styles.qrCard]}>
+                <Text style={styles.qrTitle}>Scan QR to Pay</Text>
+                <View style={styles.qrFrame}>
+                  <Image source={{ uri: qrImageUrl }} style={styles.qrImage} />
+                </View>
+                <Text style={styles.qrHint}>
+                  Quét mã QR bằng ứng dụng ngân hàng / {provider === 'MOMO' ? 'MoMo' : 'VNPay'} hoặc
+                  xác nhận mô phỏng Sandbox bên dưới.
+                </Text>
+
+                {paymentData?.mode === 'vnpay_sandbox' ? (
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    style={styles.externalLinkBtn}
+                    onPress={() => void handleOpenExternalVnpay()}
+                  >
+                    <Ionicons name="open-outline" size={16} color={COLORS.accent} />
+                    <Text style={styles.externalLinkText}>Open VNPay Sandbox Web</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+
+              <View style={styles.sandboxBox}>
+                <View style={styles.sandboxHeader}>
+                  <Ionicons name="shield-checkmark-outline" size={16} color={COLORS.primary} />
+                  <Text style={styles.sandboxTitle}>Sandbox Test Credentials</Text>
+                </View>
+                {provider === 'VNPAY' ? (
+                  <View style={styles.sandboxLines}>
+                    <Text style={styles.sandboxLine}>Bank: NCB • Card: 9704198526191432198</Text>
+                    <Text style={styles.sandboxLine}>
+                      Holder: NGUYEN VAN A • Issue: 07/15 • OTP: 123456
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.sandboxLines}>
+                    <Text style={styles.sandboxLine}>MoMo Sandbox Wallet • Phone: 0901234567</Text>
+                    <Text style={styles.sandboxLine}>PIN / OTP: 123456</Text>
+                  </View>
+                )}
+              </View>
+            </>
           )}
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Bottom Action Buttons */}
       <View style={styles.footer}>
         <Button
-          title="Confirm Payment (Simulate Success)"
-          onPress={handleConfirmSuccess}
+          title={
+            isLinkedAccount
+              ? 'Confirm 1-Touch Payment'
+              : 'Confirm Payment (Simulate Success)'
+          }
+          onPress={handleConfirmPayment}
           loading={submitting}
           disabled={cancelling || secondsLeft <= 0}
         />
@@ -308,6 +416,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.background,
   },
+  flex: {
+    flex: 1,
+  },
   headerWrap: {
     paddingHorizontal: SPACING.lg,
   },
@@ -319,6 +430,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.sm,
     marginBottom: SPACING.md,
   },
   providerBadge: {
@@ -329,11 +441,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     paddingVertical: 6,
     borderRadius: BORDER_RADIUS.full,
+    flexShrink: 1,
   },
   providerBadgeText: {
     ...TYPOGRAPHY.caption,
     color: COLORS.primary,
     fontWeight: '700',
+    flexShrink: 1,
   },
   timerPill: {
     flexDirection: 'row',
@@ -407,6 +521,46 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flexShrink: 1,
     textAlign: 'right',
+  },
+  linkedHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: SPACING.md,
+  },
+  linkedIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: BORDER_RADIUS.md,
+    backgroundColor: COLORS.secondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  linkedInfo: {
+    flex: 1,
+    marginLeft: SPACING.md,
+  },
+  linkedName: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.text,
+  },
+  linkedAccount: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  sandboxOtpBanner: {
+    backgroundColor: COLORS.secondary,
+    borderRadius: BORDER_RADIUS.md,
+    padding: SPACING.md,
+    marginBottom: SPACING.md,
+  },
+  sandboxOtpText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.primary,
+    lineHeight: 18,
+  },
+  boldText: {
+    fontWeight: '700',
   },
   qrCard: {
     alignItems: 'center',

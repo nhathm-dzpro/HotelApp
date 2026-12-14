@@ -1,9 +1,9 @@
+import crypto from 'crypto';
 import {
-  Booking as PrismaBooking,
   BookingStatus as PrismaBookingStatus,
-  Payment as PrismaPayment,
   PaymentStatus as PrismaPaymentStatus,
   Prisma,
+  RefundStatus as PrismaRefundStatus,
 } from '@prisma/client';
 import {
   BOOKING_STATUS,
@@ -13,18 +13,32 @@ import {
 import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/error.middleware';
 
-export type BookingWithRelations = PrismaBooking & {
-  room?: {
-    roomType: string;
-    hotel: {
-      id: number;
-      name: string;
-      city: string;
-      thumbnailUrl: string | null;
-    };
-  };
-  payment?: PrismaPayment | null;
-};
+export const bookingInclude = {
+  room: {
+    select: {
+      roomType: true,
+      hotel: {
+        select: {
+          id: true,
+          name: true,
+          city: true,
+          thumbnailUrl: true,
+        },
+      },
+    },
+  },
+  payments: {
+    orderBy: { createdAt: 'desc' as const },
+    include: {
+      attempts: { orderBy: { attemptNumber: 'desc' as const } },
+      refunds: { orderBy: { createdAt: 'desc' as const } },
+    },
+  },
+} as const;
+
+export type BookingWithRelations = Prisma.BookingGetPayload<{
+  include: typeof bookingInclude;
+}>;
 
 export function formatBookingCode(id: number): string {
   return `#HB${String(id).padStart(6, '0')}`;
@@ -42,6 +56,12 @@ export function mapBooking(
   const hotelId = record.room?.hotel.id;
   const coverImage = record.room?.hotel.thumbnailUrl ?? null;
 
+  const succeededPayment = record.payments.find(
+    (p) => p.status === PrismaPaymentStatus.SUCCEEDED,
+  );
+  const primaryPayment = succeededPayment ?? record.payments[0] ?? null;
+  const latestRefund = primaryPayment?.refunds?.[0] ?? null;
+
   return {
     id: record.id,
     bookingCode: formatBookingCode(record.id),
@@ -52,7 +72,7 @@ export function mapBooking(
     nights,
     guests: record.guestsCount,
     guestsCount: record.guestsCount,
-    totalPrice: Number(record.totalPrice),
+    totalPrice: Math.round(Number(record.totalPrice)),
     status: record.status,
     hasReview: hotelId !== undefined ? Boolean(reviewedHotelIds?.has(hotelId)) : false,
     createdAt: record.createdAt.toISOString(),
@@ -62,38 +82,62 @@ export function mapBooking(
     hotelThumbnail: coverImage,
     coverImage,
     roomType: record.room?.roomType,
-    payment: record.payment
+    payment: primaryPayment
       ? {
-          id: record.payment.id,
-          bookingId: record.payment.bookingId,
-          amount: Number(record.payment.amount),
-          provider: record.payment.provider,
-          paymentMethod: record.payment.paymentMethod,
-          transactionRef: record.payment.transactionRef,
-          status: record.payment.status,
-          paidAt: record.payment.paidAt ? record.payment.paidAt.toISOString() : null,
-          createdAt: record.payment.createdAt.toISOString(),
+          id: primaryPayment.id,
+          bookingId: primaryPayment.bookingId,
+          paymentMethodId: primaryPayment.paymentMethodId,
+          amount: primaryPayment.amount,
+          currency: primaryPayment.currency,
+          provider: primaryPayment.provider,
+          paymentMethod: primaryPayment.paymentMethodName,
+          transactionRef: primaryPayment.transactionRef,
+          providerPaymentId: primaryPayment.providerPaymentId,
+          idempotencyKey: primaryPayment.idempotencyKey,
+          status: primaryPayment.status,
+          paidAt: primaryPayment.paidAt ? primaryPayment.paidAt.toISOString() : null,
+          createdAt: primaryPayment.createdAt.toISOString(),
+          attempts: primaryPayment.attempts.map((a) => ({
+            id: a.id,
+            paymentId: a.paymentId,
+            attemptNumber: a.attemptNumber,
+            providerReference: a.providerReference,
+            status: a.status,
+            failureCode: a.failureCode,
+            failureMessage: a.failureMessage,
+            startedAt: a.startedAt.toISOString(),
+            completedAt: a.completedAt ? a.completedAt.toISOString() : null,
+          })),
+          refunds: primaryPayment.refunds.map((r) => ({
+            id: r.id,
+            paymentId: r.paymentId,
+            providerRefundId: r.providerRefundId,
+            amount: r.amount,
+            currency: r.currency,
+            status: r.status,
+            reason: r.reason,
+            idempotencyKey: r.idempotencyKey,
+            createdAt: r.createdAt.toISOString(),
+            updatedAt: r.updatedAt.toISOString(),
+          })),
+        }
+      : null,
+    refund: latestRefund
+      ? {
+          id: latestRefund.id,
+          paymentId: latestRefund.paymentId,
+          providerRefundId: latestRefund.providerRefundId,
+          amount: latestRefund.amount,
+          currency: latestRefund.currency,
+          status: latestRefund.status,
+          reason: latestRefund.reason,
+          idempotencyKey: latestRefund.idempotencyKey,
+          createdAt: latestRefund.createdAt.toISOString(),
+          updatedAt: latestRefund.updatedAt.toISOString(),
         }
       : null,
   };
 }
-
-export const bookingInclude = {
-  room: {
-    select: {
-      roomType: true,
-      hotel: {
-        select: {
-          id: true,
-          name: true,
-          city: true,
-          thumbnailUrl: true,
-        },
-      },
-    },
-  },
-  payment: true,
-} as const;
 
 export async function createBooking(
   userId: number,
@@ -114,9 +158,6 @@ export async function createBooking(
   if (Number.isNaN(nights) || nights <= 0) {
     throw new AppError('Khoảng thời gian đặt phòng không hợp lệ', 400);
   }
-
-  const normalizedProvider =
-    input.paymentMethod?.toUpperCase() === 'MOMO' ? 'MOMO' : 'VNPAY';
 
   const created = await prisma.$transaction(async (tx) => {
     const room = await tx.room.findUnique({
@@ -148,7 +189,7 @@ export async function createBooking(
       );
     }
 
-    const totalPrice = Number(room.price) * nights;
+    const totalPrice = Math.round(Number(room.price)) * nights;
 
     return tx.booking.create({
       data: {
@@ -159,14 +200,6 @@ export async function createBooking(
         guestsCount: input.guests,
         totalPrice,
         status: PrismaBookingStatus.pending,
-        payment: {
-          create: {
-            amount: totalPrice,
-            provider: normalizedProvider,
-            paymentMethod: normalizedProvider,
-            status: PrismaPaymentStatus.pending,
-          },
-        },
       },
       include: bookingInclude,
     });
@@ -240,7 +273,7 @@ export async function cancelBooking(userId: number, bookingId: number): Promise<
   const updated = await prisma.$transaction(async (tx) => {
     const existing = await tx.booking.findFirst({
       where: { id: bookingId, userId },
-      include: { payment: true },
+      include: bookingInclude,
     });
 
     if (!existing) {
@@ -253,10 +286,64 @@ export async function cancelBooking(userId: number, bookingId: number): Promise<
       throw new AppError('Không thể hủy đơn đặt phòng đã hoàn thành', 400);
     }
 
-    if (existing.payment && existing.payment.status === PrismaPaymentStatus.paid) {
-      await tx.payment.update({
-        where: { id: existing.payment.id },
-        data: { status: PrismaPaymentStatus.refunded },
+    const succeededPayment = existing.payments.find(
+      (p) => p.status === PrismaPaymentStatus.SUCCEEDED,
+    );
+
+    let refundedAmount = 0;
+
+    if (succeededPayment) {
+      // Financial invariant: alreadyRefunded + newRefund <= payment.amount
+      const refundedAgg = await tx.refund.aggregate({
+        where: {
+          paymentId: succeededPayment.id,
+          status: {
+            in: [
+              PrismaRefundStatus.PENDING,
+              PrismaRefundStatus.PROCESSING,
+              PrismaRefundStatus.SUCCEEDED,
+            ],
+          },
+        },
+        _sum: { amount: true },
+      });
+
+      const alreadyRefunded = refundedAgg._sum.amount ?? 0;
+      const remainingRefundable = succeededPayment.amount - alreadyRefunded;
+
+      if (remainingRefundable > 0) {
+        if (alreadyRefunded + remainingRefundable > succeededPayment.amount) {
+          throw new AppError('Số tiền hoàn vượt quá số tiền đã thanh toán', 400);
+        }
+
+        const refundIdempotencyKey = `rfnd_booking_${existing.id}_pay_${succeededPayment.id}`;
+        const existingRefund = await tx.refund.findUnique({
+          where: { idempotencyKey: refundIdempotencyKey },
+        });
+
+        if (!existingRefund) {
+          await tx.refund.create({
+            data: {
+              paymentId: succeededPayment.id,
+              providerRefundId: `RF_${crypto.randomUUID().replace(/-/g, '').slice(0, 14).toUpperCase()}`,
+              amount: remainingRefundable,
+              currency: succeededPayment.currency,
+              status: PrismaRefundStatus.SUCCEEDED,
+              reason: 'Khách hàng hủy đơn đặt phòng',
+              idempotencyKey: refundIdempotencyKey,
+            },
+          });
+          refundedAmount = remainingRefundable;
+        }
+      }
+    } else {
+      // Cancel any pending payments for this booking
+      await tx.payment.updateMany({
+        where: {
+          bookingId: existing.id,
+          status: { in: [PrismaPaymentStatus.PENDING, PrismaPaymentStatus.PROCESSING] },
+        },
+        data: { status: PrismaPaymentStatus.CANCELLED },
       });
     }
 
@@ -267,11 +354,16 @@ export async function cancelBooking(userId: number, bookingId: number): Promise<
     });
 
     const hotelName = cancelled.room?.hotel.name ?? 'khách sạn';
+    const bookingCode = formatBookingCode(cancelled.id);
+
     await tx.notification.create({
       data: {
         userId,
-        title: 'Đã hủy đặt phòng',
-        message: `Đơn đặt phòng ${formatBookingCode(cancelled.id)} tại ${hotelName} đã được hủy thành công.`,
+        title: refundedAmount > 0 ? 'Đã hủy đơn & hoàn tiền thành công' : 'Đã hủy đặt phòng',
+        message:
+          refundedAmount > 0
+            ? `Đơn ${bookingCode} tại ${hotelName} đã được hủy. Số tiền ${refundedAmount.toLocaleString('vi-VN')} ₫ đã được hoàn về ${succeededPayment?.paymentMethodName ?? 'phương thức thanh toán gốc'}.`
+            : `Đơn đặt phòng ${bookingCode} tại ${hotelName} đã được hủy thành công.`,
         type: 'booking_cancelled',
       },
     });

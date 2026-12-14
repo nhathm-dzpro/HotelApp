@@ -4,6 +4,7 @@ import {
   PaymentStatus as PrismaPaymentStatus,
 } from '@prisma/client';
 import {
+  ALL_PAYMENT_PROVIDERS,
   BookingResponse,
   ConfirmPaymentRequest,
   CreatePaymentUrlRequest,
@@ -13,6 +14,8 @@ import { env } from '../config/env';
 import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/error.middleware';
 import { bookingInclude, formatBookingCode, mapBooking } from './booking.service';
+
+const SANDBOX_OTP = '123456';
 
 function formatVnpayDate(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -70,14 +73,70 @@ function buildVnpaySandboxUrl(params: {
   return `${env.VNPAY_URL}?${signData}&vnp_SecureHash=${secureHash}`;
 }
 
+function resolveProviderName(code: string): string {
+  const found = ALL_PAYMENT_PROVIDERS.find((p) => p.code === code.toUpperCase());
+  return found ? found.name : code;
+}
+
 export async function createPaymentUrl(
   userId: number,
   input: CreatePaymentUrlRequest,
   clientIp: string,
+  headerIdempotencyKey?: string,
 ): Promise<CreatePaymentUrlResponse> {
+  const idempotencyKey =
+    (headerIdempotencyKey && headerIdempotencyKey.trim()) ||
+    input.idempotencyKey?.trim() ||
+    `pay_b${input.bookingId}_${crypto.randomUUID()}`;
+
+  // 1. Idempotency check: return existing payment without creating duplicates
+  const existingByKey = await prisma.payment.findUnique({
+    where: { idempotencyKey },
+    include: {
+      booking: { select: { userId: true } },
+      paymentMethod: true,
+    },
+  });
+
+  if (existingByKey) {
+    if (existingByKey.booking.userId !== userId) {
+      throw new AppError('Idempotency-Key không hợp lệ cho tài khoản hiện tại', 403);
+    }
+
+    const expiresAt = new Date(existingByKey.createdAt.getTime() + 15 * 60 * 1000);
+    const txnRef = existingByKey.transactionRef ?? `HB${existingByKey.bookingId}_${existingByKey.id}`;
+    const mode = existingByKey.paymentMethodId
+      ? 'linked_account'
+      : existingByKey.provider === 'VNPAY' && env.VNPAY_TMN_CODE && env.VNPAY_HASH_SECRET
+        ? 'vnpay_sandbox'
+        : 'sandbox_checkout';
+
+    return {
+      paymentId: existingByKey.id,
+      bookingId: existingByKey.bookingId,
+      provider: existingByKey.provider,
+      providerName:
+        existingByKey.paymentMethod?.providerName ?? resolveProviderName(existingByKey.provider),
+      amount: existingByKey.amount,
+      currency: existingByKey.currency,
+      status: existingByKey.status,
+      transactionRef: txnRef,
+      idempotencyKey: existingByKey.idempotencyKey,
+      isIdempotentReplay: true,
+      paymentMethodId: existingByKey.paymentMethodId,
+      maskedAccount: existingByKey.paymentMethod?.maskedAccount ?? null,
+      accountHolder: existingByKey.paymentMethod?.accountHolder ?? null,
+      paymentUrl: `sandbox://hotel-booking/pay?provider=${existingByKey.provider}&txnRef=${txnRef}&amount=${existingByKey.amount}`,
+      mode,
+      qrContent: `HOTELBOOKING|${existingByKey.provider}|${txnRef}|${existingByKey.amount}|${formatBookingCode(existingByKey.bookingId)}`,
+      expiresAt: expiresAt.toISOString(),
+    };
+  }
+
+  // 2. Validate booking & check no SUCCEEDED payment already exists
   const booking = await prisma.booking.findFirst({
     where: { id: input.bookingId, userId },
-    include: bookingInclude,
+    include: { payments: true },
   });
 
   if (!booking) {
@@ -86,37 +145,59 @@ export async function createPaymentUrl(
   if (booking.status === PrismaBookingStatus.cancelled) {
     throw new AppError('Không thể thanh toán đơn đặt phòng đã bị hủy', 400);
   }
-  if (booking.payment?.status === PrismaPaymentStatus.paid) {
-    throw new AppError('Đơn đặt phòng này đã được thanh toán trước đó', 409);
+
+  const alreadyPaid = booking.payments.some((p) => p.status === PrismaPaymentStatus.SUCCEEDED);
+  if (alreadyPaid) {
+    throw new AppError('Đơn đặt phòng này đã được thanh toán thành công trước đó', 409);
+  }
+
+  // 3. Validate linked PaymentMethod if provided
+  let linkedMethod: {
+    id: number;
+    providerCode: string;
+    providerName: string;
+    maskedAccount: string;
+    accountHolder: string;
+  } | null = null;
+
+  if (input.paymentMethodId) {
+    const pm = await prisma.paymentMethod.findFirst({
+      where: { id: input.paymentMethodId, userId, status: 'ACTIVE' },
+    });
+    if (!pm) {
+      throw new AppError('Tài khoản ngân hàng / ví đã liên kết không tồn tại hoặc đã hủy', 404);
+    }
+    linkedMethod = {
+      id: pm.id,
+      providerCode: pm.providerCode,
+      providerName: pm.providerName,
+      maskedAccount: pm.maskedAccount,
+      accountHolder: pm.accountHolder,
+    };
   }
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
-  const amount = Number(booking.totalPrice);
-  const transactionRef = `HB${booking.id}_${Date.now()}`;
+  const amount = Math.round(Number(booking.totalPrice));
+  const providerCode = linkedMethod ? linkedMethod.providerCode : input.provider.toUpperCase();
+  const providerName = linkedMethod
+    ? linkedMethod.providerName
+    : resolveProviderName(providerCode);
+  const paymentMethodName = linkedMethod
+    ? `${linkedMethod.providerName} (${linkedMethod.maskedAccount})`
+    : providerName;
+
+  const transactionRef = `HB${booking.id}_${Date.now()}_${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
   const orderInfo = `Thanh toan don dat phong ${formatBookingCode(booking.id)}`;
 
-  const payment = await prisma.payment.upsert({
-    where: { bookingId: booking.id },
-    update: {
-      provider: input.provider,
-      paymentMethod: input.provider,
-      amount,
-      transactionRef,
-      status: PrismaPaymentStatus.pending,
-    },
-    create: {
-      bookingId: booking.id,
-      provider: input.provider,
-      paymentMethod: input.provider,
-      amount,
-      transactionRef,
-      status: PrismaPaymentStatus.pending,
-    },
-  });
-
+  // Build external URL OUTSIDE database transaction
   const hasVnpayCredentials = Boolean(env.VNPAY_TMN_CODE && env.VNPAY_HASH_SECRET);
-  const isRealVnpay = input.provider === 'VNPAY' && hasVnpayCredentials;
+  const isRealVnpay = !linkedMethod && providerCode === 'VNPAY' && hasVnpayCredentials;
+  const mode: CreatePaymentUrlResponse['mode'] = linkedMethod
+    ? 'linked_account'
+    : isRealVnpay
+      ? 'vnpay_sandbox'
+      : 'sandbox_checkout';
 
   const paymentUrl = isRealVnpay
     ? buildVnpaySandboxUrl({
@@ -127,18 +208,41 @@ export async function createPaymentUrl(
         now,
         expiresAt,
       })
-    : `sandbox://hotel-booking/pay?provider=${input.provider}&txnRef=${transactionRef}&amount=${amount}`;
+    : `sandbox://hotel-booking/pay?provider=${providerCode}&txnRef=${transactionRef}&amount=${amount}`;
 
-  const qrContent = `HOTELBOOKING|${input.provider}|${transactionRef}|${amount}|${formatBookingCode(booking.id)}`;
+  // 4. Persist new Payment record (1 Booking - N Payment supports retries)
+  const payment = await prisma.payment.create({
+    data: {
+      bookingId: booking.id,
+      paymentMethodId: linkedMethod?.id ?? null,
+      amount,
+      currency: 'VND',
+      provider: providerCode,
+      paymentMethodName,
+      transactionRef,
+      idempotencyKey,
+      status: PrismaPaymentStatus.PENDING,
+    },
+  });
+
+  const qrContent = `HOTELBOOKING|${providerCode}|${transactionRef}|${amount}|${formatBookingCode(booking.id)}`;
 
   return {
     paymentId: payment.id,
     bookingId: booking.id,
-    provider: input.provider,
+    provider: providerCode,
+    providerName,
     amount,
+    currency: payment.currency,
+    status: payment.status,
     transactionRef,
+    idempotencyKey: payment.idempotencyKey,
+    isIdempotentReplay: false,
+    paymentMethodId: linkedMethod?.id ?? null,
+    maskedAccount: linkedMethod?.maskedAccount ?? null,
+    accountHolder: linkedMethod?.accountHolder ?? null,
     paymentUrl,
-    mode: isRealVnpay ? 'vnpay_sandbox' : 'sandbox_checkout',
+    mode,
     qrContent,
     expiresAt: expiresAt.toISOString(),
   };
@@ -148,35 +252,56 @@ export async function confirmPayment(
   userId: number,
   input: ConfirmPaymentRequest,
 ): Promise<BookingResponse> {
-  const updatedBooking = await prisma.$transaction(async (tx) => {
+  // Perform all atomic DB state updates inside prisma.$transaction (zero external calls)
+  const result = await prisma.$transaction(async (tx) => {
     const booking = await tx.booking.findFirst({
       where: { id: input.bookingId, userId },
       include: bookingInclude,
     });
 
-    if (!booking || !booking.payment) {
-      throw new AppError('Không tìm thấy giao dịch thanh toán', 404);
+    if (!booking) {
+      throw new AppError('Không tìm thấy đơn đặt phòng', 404);
     }
 
-    if (
-      booking.payment.transactionRef &&
-      booking.payment.transactionRef !== input.transactionRef
-    ) {
-      throw new AppError('Mã giao dịch không khớp', 400);
+    const payment = input.paymentId
+      ? booking.payments.find((p) => p.id === input.paymentId)
+      : booking.payments.find((p) => p.transactionRef === input.transactionRef);
+
+    if (!payment) {
+      throw new AppError('Không tìm thấy giao dịch thanh toán tương ứng', 404);
     }
 
-    if (booking.payment.status === PrismaPaymentStatus.paid) {
-      return booking;
+    // Already succeeded -> idempotent replay
+    if (payment.status === PrismaPaymentStatus.SUCCEEDED) {
+      return { ok: true as const, booking };
     }
+
+    const maxAttempt = payment.attempts.reduce((max, a) => Math.max(max, a.attemptNumber), 0);
+    const nextAttemptNumber = maxAttempt + 1;
+    const now = new Date();
+    const providerRef = `PRV_${payment.provider}_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
     const hotelName = booking.room?.hotel.name ?? 'khách sạn';
     const bookingCode = formatBookingCode(booking.id);
-    const providerLabel = booking.payment.provider === 'MOMO' ? 'MoMo' : 'VNPay';
 
+    // Case A: User explicitly cancelled payment
     if (input.success === false) {
+      await tx.paymentAttempt.create({
+        data: {
+          paymentId: payment.id,
+          attemptNumber: nextAttemptNumber,
+          providerReference: providerRef,
+          status: 'CANCELLED',
+          failureCode: 'USER_CANCELLED',
+          failureMessage: input.failureReason || 'Người dùng đã hủy giao dịch thanh toán',
+          startedAt: now,
+          completedAt: now,
+        },
+      });
+
       await tx.payment.update({
-        where: { id: booking.payment.id },
-        data: { status: PrismaPaymentStatus.failed },
+        where: { id: payment.id },
+        data: { status: PrismaPaymentStatus.CANCELLED },
       });
 
       const cancelled = await tx.booking.update({
@@ -189,19 +314,59 @@ export async function confirmPayment(
         data: {
           userId,
           title: 'Thanh toán đã bị hủy',
-          message: `Giao dịch ${input.transactionRef} cho đơn ${bookingCode} tại ${hotelName} đã bị hủy.`,
+          message: `Giao dịch ${payment.transactionRef ?? ''} cho đơn ${bookingCode} tại ${hotelName} đã bị hủy.`,
           type: 'booking_cancelled',
         },
       });
 
-      return cancelled;
+      return { ok: true as const, booking: cancelled };
     }
 
-    await tx.payment.update({
-      where: { id: booking.payment.id },
+    // Case B: Linked Bank / E-Wallet requires OTP verification ('123456')
+    if (payment.paymentMethodId && input.otp !== SANDBOX_OTP) {
+      await tx.paymentAttempt.create({
+        data: {
+          paymentId: payment.id,
+          attemptNumber: nextAttemptNumber,
+          providerReference: providerRef,
+          status: 'FAILED',
+          failureCode: 'INVALID_OTP',
+          failureMessage: 'Mã OTP xác thực giao dịch không chính xác',
+          startedAt: now,
+          completedAt: now,
+        },
+      });
+
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: { status: PrismaPaymentStatus.FAILED },
+      });
+
+      return {
+        ok: false as const,
+        statusCode: 400,
+        errorMessage: 'Mã OTP không chính xác. Vui lòng kiểm tra và thử lại (Mã Sandbox: 123456).',
+      };
+    }
+
+    // Case C: Payment Succeeded -> atomically update Attempt + Payment + Booking + Notification
+    await tx.paymentAttempt.create({
       data: {
-        status: PrismaPaymentStatus.paid,
-        paidAt: new Date(),
+        paymentId: payment.id,
+        attemptNumber: nextAttemptNumber,
+        providerReference: providerRef,
+        status: 'SUCCEEDED',
+        startedAt: now,
+        completedAt: now,
+      },
+    });
+
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: {
+        status: PrismaPaymentStatus.SUCCEEDED,
+        providerPaymentId: providerRef,
+        paidAt: now,
       },
     });
 
@@ -218,15 +383,19 @@ export async function confirmPayment(
       data: {
         userId,
         title: 'Đặt phòng thành công!',
-        message: `Đơn ${bookingCode} tại ${hotelName} (${checkInIso} → ${checkOutIso}) đã thanh toán thành công qua ${providerLabel}.`,
+        message: `Đơn ${bookingCode} tại ${hotelName} (${checkInIso} → ${checkOutIso}) đã thanh toán ${payment.amount.toLocaleString('vi-VN')} ₫ thành công qua ${payment.paymentMethodName}.`,
         type: 'booking_confirmed',
       },
     });
 
-    return confirmed;
+    return { ok: true as const, booking: confirmed };
   });
 
-  return mapBooking(updatedBooking);
+  if (!result.ok) {
+    throw new AppError(result.errorMessage, result.statusCode);
+  }
+
+  return mapBooking(result.booking);
 }
 
 export async function handleVnpayReturn(
@@ -277,6 +446,7 @@ export async function handleVnpayReturn(
 
   const booking = await confirmPayment(payment.booking.userId, {
     bookingId: payment.bookingId,
+    paymentId: payment.id,
     transactionRef,
     success: responseCode === '00',
   });

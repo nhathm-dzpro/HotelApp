@@ -12,8 +12,22 @@ export async function createPaymentUrl(
     const forwarded = req.headers['x-forwarded-for'];
     const clientIp =
       (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.ip) || '127.0.0.1';
-    const data = await paymentService.createPaymentUrl(userId, req.body, clientIp);
-    sendSuccess(res, data, 'Khởi tạo giao dịch thanh toán thành công', 201);
+    const headerIdempotencyKey = req.header('Idempotency-Key') ?? undefined;
+
+    const data = await paymentService.createPaymentUrl(
+      userId,
+      req.body,
+      clientIp,
+      headerIdempotencyKey,
+    );
+    sendSuccess(
+      res,
+      data,
+      data.isIdempotentReplay
+        ? 'Trả về giao dịch đã khởi tạo trước đó (Idempotent)'
+        : 'Khởi tạo giao dịch thanh toán thành công',
+      data.isIdempotentReplay ? 200 : 201,
+    );
   } catch (err) {
     next(err);
   }

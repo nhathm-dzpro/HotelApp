@@ -10,6 +10,7 @@ import reviewRoutes from './review.routes';
 import favoriteRoutes from './favorite.routes';
 import notificationRoutes from './notification.routes';
 import paymentRoutes from './payment.routes';
+import paymentMethodRoutes from './paymentMethod.routes';
 import adminRoutes from './admin.routes';
 
 const router = Router();
@@ -39,6 +40,7 @@ router.use('/reviews', reviewRoutes);
 router.use('/favorites', favoriteRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/payments', paymentRoutes);
+router.use('/payment-methods', paymentMethodRoutes);
 router.use('/admin', adminRoutes);
 router.use('/users', userRoutes);
 

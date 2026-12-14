@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Image,
@@ -10,15 +10,17 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { HotelDetail, PaymentProvider, Room } from '@hotel-booking/shared';
+import { HotelDetail, PaymentMethodDTO, Room } from '@hotel-booking/shared';
 import { RootStackParamList } from '../navigation/types';
 import { Header } from '../components/Header';
 import { Button } from '../components/Button';
 import { Loading } from '../components/Loading';
 import { hotelService } from '../services/hotel.service';
 import { BookingApiError, useBookingStore } from '../store/bookingStore';
+import { usePaymentMethodStore } from '../store/paymentMethodStore';
 import { useAuth } from '../hooks/useAuth';
 import {
   addDaysIso,
@@ -29,15 +31,20 @@ import {
   toIsoDateString,
 } from '../utils/formatDate';
 import { formatCurrency } from '../utils/formatCurrency';
+import { generateIdempotencyKey } from '../utils/idempotency';
 import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Booking'>;
 type PickerTarget = 'checkIn' | 'checkOut' | null;
 
+type SelectedPaymentChoice =
+  | { kind: 'LINKED'; method: PaymentMethodDTO }
+  | { kind: 'GATEWAY'; provider: 'VNPAY' | 'MOMO'; label: string };
+
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
-const PAYMENT_OPTIONS: {
-  id: PaymentProvider;
+const GATEWAY_OPTIONS: {
+  id: 'VNPAY' | 'MOMO';
   title: string;
   subtitle: string;
   icon: keyof typeof Ionicons.glyphMap;
@@ -50,8 +57,8 @@ const PAYMENT_OPTIONS: {
   },
   {
     id: 'MOMO',
-    title: 'MoMo Wallet',
-    subtitle: 'Thanh toán nhanh chóng qua ví điện tử MoMo',
+    title: 'MoMo QR Gateway',
+    subtitle: 'Thanh toán qua mã QR cổng MoMo Sandbox',
     icon: 'wallet-outline',
   },
 ];
@@ -75,11 +82,16 @@ export function BookingScreen({ route, navigation }: Props) {
   const { logout } = useAuth();
   const createBooking = useBookingStore((s) => s.createBooking);
   const isSubmitting = useBookingStore((s) => s.isLoading);
+  const { methods: linkedMethods, fetchMethods } = usePaymentMethodStore();
 
   const [hotel, setHotel] = useState<HotelDetail | null>(null);
   const [loadingHotel, setLoadingHotel] = useState(true);
   const [selectedRoomId, setSelectedRoomId] = useState<number | undefined>(initialRoomId);
-  const [selectedProvider, setSelectedProvider] = useState<PaymentProvider>('VNPAY');
+  const [paymentChoice, setPaymentChoice] = useState<SelectedPaymentChoice>({
+    kind: 'GATEWAY',
+    provider: 'VNPAY',
+    label: 'VNPay QR',
+  });
 
   const todayIso = useMemo(() => getTodayIso(), []);
   const [checkIn, setCheckIn] = useState<string>(todayIso);
@@ -107,6 +119,23 @@ export function BookingScreen({ route, navigation }: Props) {
       .catch(() => setHotel(null))
       .finally(() => setLoadingHotel(false));
   }, [hotelId, initialRoomId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchMethods().then((loaded) => {
+        if (loaded.length > 0) {
+          setPaymentChoice((current) => {
+            if (current.kind === 'LINKED') {
+              const stillExists = loaded.find((m) => m.id === current.method.id);
+              if (stillExists) return { kind: 'LINKED', method: stillExists };
+            }
+            const defaultMethod = loaded.find((m) => m.isDefault) ?? loaded[0];
+            return { kind: 'LINKED', method: defaultMethod };
+          });
+        }
+      });
+    }, [fetchMethods]),
+  );
 
   const selectedRoom: Room | undefined = useMemo(
     () => hotel?.rooms.find((r) => r.id === selectedRoomId) ?? hotel?.rooms[0],
@@ -171,14 +200,26 @@ export function BookingScreen({ route, navigation }: Props) {
       return;
     }
 
+    const providerCode =
+      paymentChoice.kind === 'LINKED'
+        ? paymentChoice.method.providerCode
+        : paymentChoice.provider;
+    const providerLabel =
+      paymentChoice.kind === 'LINKED'
+        ? `${paymentChoice.method.providerName} (${paymentChoice.method.maskedAccount})`
+        : paymentChoice.label;
+
     try {
       const booking = await createBooking({
         roomId: selectedRoom.id,
         checkIn,
         checkOut,
         guests,
-        paymentMethod: selectedProvider,
+        paymentMethod: providerCode,
       });
+
+      // Generate a unique Idempotency-Key for this payment checkout
+      const idempotencyKey = generateIdempotencyKey(`pay_b${booking.id}`);
 
       navigation.replace('PaymentGateway', {
         bookingId: booking.id,
@@ -188,7 +229,15 @@ export function BookingScreen({ route, navigation }: Props) {
         checkIn: booking.checkIn,
         checkOut: booking.checkOut,
         totalPrice: booking.totalPrice,
-        provider: selectedProvider,
+        provider: providerCode,
+        providerLabel,
+        paymentMethodId:
+          paymentChoice.kind === 'LINKED' ? paymentChoice.method.id : undefined,
+        maskedAccount:
+          paymentChoice.kind === 'LINKED' ? paymentChoice.method.maskedAccount : undefined,
+        accountHolder:
+          paymentChoice.kind === 'LINKED' ? paymentChoice.method.accountHolder : undefined,
+        idempotencyKey,
       });
     } catch (err) {
       if (err instanceof BookingApiError && err.statusCode === 401) {
@@ -370,16 +419,75 @@ export function BookingScreen({ route, navigation }: Props) {
         </View>
 
         {/* Payment Method Selector */}
-        <Text style={[styles.sectionTitle, styles.paymentSectionTitle]}>Payment Method</Text>
+        <View style={styles.paymentHeaderRow}>
+          <Text style={styles.sectionTitle}>Payment Method</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('AddPaymentMethod')}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={styles.linkNewText}>+ Link Bank / Wallet</Text>
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.paymentList}>
-          {PAYMENT_OPTIONS.map((option) => {
-            const isSelected = selectedProvider === option.id;
+          {/* Linked Banks & E-Wallets (1-Touch OTP) */}
+          {linkedMethods.map((method) => {
+            const isSelected =
+              paymentChoice.kind === 'LINKED' && paymentChoice.method.id === method.id;
+            return (
+              <TouchableOpacity
+                key={`linked-${method.id}`}
+                activeOpacity={0.85}
+                style={[styles.paymentCard, isSelected && styles.paymentCardSelected]}
+                onPress={() => setPaymentChoice({ kind: 'LINKED', method })}
+              >
+                <View style={styles.paymentIconBox}>
+                  <Ionicons
+                    name={method.type === 'BANK' ? 'business-outline' : 'wallet-outline'}
+                    size={20}
+                    color={COLORS.primary}
+                  />
+                </View>
+                <View style={styles.paymentInfo}>
+                  <View style={styles.paymentTitleRow}>
+                    <Text style={styles.paymentTitle} numberOfLines={1}>
+                      {method.providerName} · {method.maskedAccount}
+                    </Text>
+                    {method.isDefault ? (
+                      <View style={styles.miniDefaultBadge}>
+                        <Text style={styles.miniDefaultText}>Default</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={styles.paymentSubtitle} numberOfLines={1}>
+                    {method.accountHolder} · Thanh toán 1 chạm kèm OTP
+                  </Text>
+                </View>
+                <Ionicons
+                  name={isSelected ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={22}
+                  color={isSelected ? COLORS.primary : COLORS.placeholder}
+                />
+              </TouchableOpacity>
+            );
+          })}
+
+          {/* QR Gateway Options */}
+          {GATEWAY_OPTIONS.map((option) => {
+            const isSelected =
+              paymentChoice.kind === 'GATEWAY' && paymentChoice.provider === option.id;
             return (
               <TouchableOpacity
                 key={option.id}
                 activeOpacity={0.85}
                 style={[styles.paymentCard, isSelected && styles.paymentCardSelected]}
-                onPress={() => setSelectedProvider(option.id)}
+                onPress={() =>
+                  setPaymentChoice({
+                    kind: 'GATEWAY',
+                    provider: option.id,
+                    label: option.title,
+                  })
+                }
               >
                 <View style={styles.paymentIconBox}>
                   <Ionicons name={option.icon} size={20} color={COLORS.primary} />
@@ -705,8 +813,17 @@ const styles = StyleSheet.create({
     minWidth: 18,
     textAlign: 'center',
   },
-  paymentSectionTitle: {
+  paymentHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginTop: SPACING.xl,
+  },
+  linkNewText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.accent,
+    fontWeight: '700',
+    marginBottom: SPACING.md,
   },
   paymentList: {
     gap: SPACING.sm + 2,
@@ -737,10 +854,27 @@ const styles = StyleSheet.create({
   paymentInfo: {
     flex: 1,
   },
+  paymentTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   paymentTitle: {
     ...TYPOGRAPHY.bodyMedium,
     fontWeight: '600',
     color: COLORS.text,
+    flexShrink: 1,
+  },
+  miniDefaultBadge: {
+    backgroundColor: COLORS.secondary,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: BORDER_RADIUS.full,
+  },
+  miniDefaultText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.primary,
   },
   paymentSubtitle: {
     ...TYPOGRAPHY.caption,
