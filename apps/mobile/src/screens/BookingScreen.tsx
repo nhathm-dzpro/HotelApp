@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   Modal,
@@ -13,18 +14,27 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { HotelDetail, PaymentMethodDTO, Room } from '@hotel-booking/shared';
+import {
+  BookedSlot,
+  BookingType,
+  HotelDetail,
+  PaymentMethodDTO,
+  Room,
+} from '@hotel-booking/shared';
 import { RootStackParamList } from '../navigation/types';
 import { Header } from '../components/Header';
 import { Button } from '../components/Button';
 import { Loading } from '../components/Loading';
 import { hotelService } from '../services/hotel.service';
+import { bookingService } from '../services/booking.service';
 import { BookingApiError, useBookingStore } from '../store/bookingStore';
 import { usePaymentMethodStore } from '../store/paymentMethodStore';
 import { useAuth } from '../hooks/useAuth';
 import {
   addDaysIso,
   addDaysToIso,
+  addHoursToTimeSlot,
+  buildLocalDateTimeIso,
   diffDaysIso,
   formatShortDate,
   getTodayIso,
@@ -42,6 +52,34 @@ type SelectedPaymentChoice =
   | { kind: 'GATEWAY'; provider: 'VNPAY' | 'MOMO'; label: string };
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const HOURLY_TIME_SLOTS = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00', '20:00', '22:00'];
+const HOURLY_DURATIONS = [1, 2, 3, 4];
+
+function parseSlotLocalMs(isoDate: string, timeSlot: string): number {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const [hh, mm] = timeSlot.split(':').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0, 0).getTime();
+}
+
+function isRangeOverlappingBooked(
+  startMs: number,
+  endMs: number,
+  slots: BookedSlot[],
+): boolean {
+  for (const s of slots) {
+    const existingStart = new Date(s.checkIn).getTime();
+    const existingEnd = new Date(s.checkOut).getTime();
+    if (
+      !Number.isNaN(existingStart) &&
+      !Number.isNaN(existingEnd) &&
+      existingStart < endMs &&
+      existingEnd > startMs
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const GATEWAY_OPTIONS: {
   id: 'VNPAY' | 'MOMO';
@@ -78,7 +116,7 @@ function buildMonthCells(year: number, month: number): (string | null)[] {
 }
 
 export function BookingScreen({ route, navigation }: Props) {
-  const { hotelId, roomId: initialRoomId } = route.params;
+  const { hotelId, roomId: initialRoomId, bookingType: initialBookingType } = route.params;
   const { logout } = useAuth();
   const createBooking = useBookingStore((s) => s.createBooking);
   const isSubmitting = useBookingStore((s) => s.isLoading);
@@ -87,6 +125,11 @@ export function BookingScreen({ route, navigation }: Props) {
   const [hotel, setHotel] = useState<HotelDetail | null>(null);
   const [loadingHotel, setLoadingHotel] = useState(true);
   const [selectedRoomId, setSelectedRoomId] = useState<number | undefined>(initialRoomId);
+  const [bookingType, setBookingType] = useState<BookingType>(initialBookingType ?? 'OVERNIGHT');
+  const [startTime, setStartTime] = useState<string>('14:00');
+  const [durationHours, setDurationHours] = useState<number>(2);
+  const [bookedSlots, setBookedSlots] = useState<BookedSlot[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState<boolean>(false);
   const [paymentChoice, setPaymentChoice] = useState<SelectedPaymentChoice>({
     kind: 'GATEWAY',
     provider: 'VNPAY',
@@ -114,11 +157,16 @@ export function BookingScreen({ route, navigation }: Props) {
           const matched = data.rooms.find((r) => r.id === initialRoomId) ?? data.rooms[0];
           setSelectedRoomId(matched.id);
           setGuests((prev) => Math.min(prev, matched.capacity));
+          if (!matched.supportsHourly || !matched.hourlyPrice) {
+            setBookingType('OVERNIGHT');
+          } else if (initialBookingType === 'HOURLY') {
+            setBookingType('HOURLY');
+          }
         }
       })
       .catch(() => setHotel(null))
       .finally(() => setLoadingHotel(false));
-  }, [hotelId, initialRoomId]);
+  }, [hotelId, initialRoomId, initialBookingType]);
 
   useFocusEffect(
     useCallback(() => {
@@ -142,8 +190,101 @@ export function BookingScreen({ route, navigation }: Props) {
     [hotel, selectedRoomId],
   );
 
+  const canBookHourly = Boolean(selectedRoom?.supportsHourly && selectedRoom?.hourlyPrice);
+  const effectiveBookingType: BookingType = canBookHourly ? bookingType : 'OVERNIGHT';
+
+  const fetchBookedSlots = useCallback(async (roomId: number, dateIso: string) => {
+    setLoadingSlots(true);
+    try {
+      const slots = await bookingService.getRoomBookedSlots(roomId, dateIso);
+      setBookedSlots(slots);
+    } catch {
+      setBookedSlots([]);
+    } finally {
+      setLoadingSlots(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (effectiveBookingType !== 'HOURLY' || !selectedRoom?.id) {
+      setBookedSlots([]);
+      return;
+    }
+    void fetchBookedSlots(selectedRoom.id, checkIn);
+  }, [effectiveBookingType, selectedRoom?.id, checkIn, fetchBookedSlots]);
+
+  // Compute availability for each start time slot on selected checkIn date
+  const slotStatuses = useMemo(() => {
+    const nowMs = Date.now();
+    const isToday = checkIn === todayIso;
+    return HOURLY_TIME_SLOTS.map((slot) => {
+      const slotStartMs = parseSlotLocalMs(checkIn, slot);
+      const minEndMs = slotStartMs + 60 * 60 * 1000;
+      const isPast = isToday && slotStartMs <= nowMs;
+      const isBooked = isRangeOverlappingBooked(slotStartMs, minEndMs, bookedSlots);
+      return {
+        slot,
+        isPast,
+        isBooked,
+        disabled: isPast || isBooked,
+      };
+    });
+  }, [checkIn, todayIso, bookedSlots]);
+
+  const hasAnyAvailableSlot = useMemo(
+    () => slotStatuses.some((s) => !s.disabled),
+    [slotStatuses],
+  );
+
+  // Auto-select the first available start time when current startTime becomes disabled
+  useEffect(() => {
+    if (effectiveBookingType !== 'HOURLY') return;
+    const current = slotStatuses.find((s) => s.slot === startTime);
+    if (!current || current.disabled) {
+      const firstOpen = slotStatuses.find((s) => !s.disabled);
+      setStartTime(firstOpen ? firstOpen.slot : '');
+    }
+  }, [effectiveBookingType, slotStatuses, startTime]);
+
+  // Compute availability for each duration (1h, 2h, 3h, 4h) given selected startTime
+  const durationStatuses = useMemo(() => {
+    if (!startTime) {
+      return HOURLY_DURATIONS.map((hr) => ({ hr, isBooked: false, disabled: true }));
+    }
+    const startMs = parseSlotLocalMs(checkIn, startTime);
+    return HOURLY_DURATIONS.map((hr) => {
+      const endMs = startMs + hr * 60 * 60 * 1000;
+      const isBooked = isRangeOverlappingBooked(startMs, endMs, bookedSlots);
+      return {
+        hr,
+        isBooked,
+        disabled: isBooked,
+      };
+    });
+  }, [checkIn, startTime, bookedSlots]);
+
+  // Auto-adjust durationHours if current duration overlaps an existing booking
+  useEffect(() => {
+    if (effectiveBookingType !== 'HOURLY' || !startTime) return;
+    const current = durationStatuses.find((d) => d.hr === durationHours);
+    if (!current || current.disabled) {
+      const firstOpen = durationStatuses.find((d) => !d.disabled);
+      if (firstOpen) {
+        setDurationHours(firstOpen.hr);
+      }
+    }
+  }, [effectiveBookingType, startTime, durationStatuses, durationHours]);
+
+  const expectedCheckoutSlot = useMemo(
+    () => addHoursToTimeSlot(startTime || '14:00', durationHours),
+    [startTime, durationHours],
+  );
+
   const nights = useMemo(() => Math.max(1, diffDaysIso(checkIn, checkOut)), [checkIn, checkOut]);
-  const totalPrice = (selectedRoom?.price ?? 0) * nights;
+  const totalPrice =
+    effectiveBookingType === 'HOURLY'
+      ? Math.round(selectedRoom?.hourlyPrice ?? 0) * durationHours
+      : (selectedRoom?.price ?? 0) * nights;
 
   const monthCells = useMemo(
     () => buildMonthCells(viewMonth.year, viewMonth.month),
@@ -188,6 +329,9 @@ export function BookingScreen({ route, navigation }: Props) {
   const handleSelectRoom = (room: Room) => {
     setSelectedRoomId(room.id);
     setGuests((prev) => Math.min(prev, room.capacity));
+    if (!room.supportsHourly || !room.hourlyPrice) {
+      setBookingType('OVERNIGHT');
+    }
   };
 
   const handleContinue = async () => {
@@ -195,9 +339,26 @@ export function BookingScreen({ route, navigation }: Props) {
       Alert.alert('Lỗi', 'Vui lòng chọn loại phòng để tiếp tục.');
       return;
     }
-    if (checkOut <= checkIn) {
+    if (effectiveBookingType === 'OVERNIGHT' && checkOut <= checkIn) {
       Alert.alert('Ngày không hợp lệ', 'Ngày trả phòng phải sau ngày nhận phòng.');
       return;
+    }
+    if (effectiveBookingType === 'HOURLY') {
+      if (!startTime || !hasAnyAvailableSlot) {
+        Alert.alert(
+          'Hết khung giờ trống',
+          'Tất cả khung giờ trong ngày này đã được đặt hoặc đã trôi qua. Vui lòng chọn ngày khác.',
+        );
+        return;
+      }
+      const selectedDurationStatus = durationStatuses.find((d) => d.hr === durationHours);
+      if (!selectedDurationStatus || selectedDurationStatus.disabled) {
+        Alert.alert(
+          'Khung giờ đã được đặt',
+          'Thời lượng bạn chọn bị trùng với lịch đã đặt. Vui lòng chọn thời lượng ngắn hơn hoặc khung giờ khác.',
+        );
+        return;
+      }
     }
 
     const providerCode =
@@ -210,13 +371,24 @@ export function BookingScreen({ route, navigation }: Props) {
         : paymentChoice.label;
 
     try {
-      const booking = await createBooking({
-        roomId: selectedRoom.id,
-        checkIn,
-        checkOut,
-        guests,
-        paymentMethod: providerCode,
-      });
+      const booking =
+        effectiveBookingType === 'HOURLY'
+          ? await createBooking({
+              roomId: selectedRoom.id,
+              bookingType: 'HOURLY',
+              checkIn: buildLocalDateTimeIso(checkIn, startTime),
+              durationHours,
+              guests,
+              paymentMethod: providerCode,
+            })
+          : await createBooking({
+              roomId: selectedRoom.id,
+              bookingType: 'OVERNIGHT',
+              checkIn,
+              checkOut,
+              guests,
+              paymentMethod: providerCode,
+            });
 
       // Generate a unique Idempotency-Key for this payment checkout
       const idempotencyKey = generateIdempotencyKey(`pay_b${booking.id}`);
@@ -226,6 +398,8 @@ export function BookingScreen({ route, navigation }: Props) {
         bookingCode: booking.bookingCode,
         hotelName: booking.hotelName || hotel.name,
         roomType: booking.roomType || selectedRoom.roomType,
+        bookingType: booking.bookingType,
+        durationHours: booking.durationHours,
         checkIn: booking.checkIn,
         checkOut: booking.checkOut,
         totalPrice: booking.totalPrice,
@@ -245,6 +419,11 @@ export function BookingScreen({ route, navigation }: Props) {
           { text: 'Đăng nhập', onPress: () => void logout() },
         ]);
         return;
+      }
+      if (err instanceof BookingApiError && err.statusCode === 409) {
+        if (effectiveBookingType === 'HOURLY' && selectedRoom) {
+          void fetchBookedSlots(selectedRoom.id, checkIn);
+        }
       }
       const message =
         err instanceof Error ? err.message : 'Không thể đặt phòng, vui lòng thử lại.';
@@ -340,47 +519,225 @@ export function BookingScreen({ route, navigation }: Props) {
                     {formatCurrency(room.price)}
                     <Text style={styles.perNight}> / night</Text>
                   </Text>
+                  {room.supportsHourly && room.hourlyPrice ? (
+                    <Text style={styles.roomHourlyInline}>
+                      Theo giờ: {formatCurrency(room.hourlyPrice)} / giờ
+                    </Text>
+                  ) : null}
                 </View>
               </TouchableOpacity>
             );
           })}
         </View>
 
-        {/* Select Dates */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionTitle}>Select Dates</Text>
-          <View style={styles.nightsBadge}>
-            <Text style={styles.nightsBadgeText}>
-              {nights} {nights > 1 ? 'nights' : 'night'}
-            </Text>
+        {/* Booking Mode Segmented Control (when room supports hourly) */}
+        {canBookHourly ? (
+          <View style={styles.segmentedContainer}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={[
+                styles.segmentItem,
+                effectiveBookingType === 'OVERNIGHT' && styles.segmentItemActive,
+              ]}
+              onPress={() => setBookingType('OVERNIGHT')}
+            >
+              <Ionicons
+                name="moon-outline"
+                size={15}
+                color={effectiveBookingType === 'OVERNIGHT' ? COLORS.white : COLORS.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.segmentLabel,
+                  effectiveBookingType === 'OVERNIGHT' && styles.segmentLabelActive,
+                ]}
+              >
+                Đặt theo đêm
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={[
+                styles.segmentItem,
+                effectiveBookingType === 'HOURLY' && styles.segmentItemActive,
+              ]}
+              onPress={() => setBookingType('HOURLY')}
+            >
+              <Ionicons
+                name="time-outline"
+                size={15}
+                color={effectiveBookingType === 'HOURLY' ? COLORS.white : COLORS.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.segmentLabel,
+                  effectiveBookingType === 'HOURLY' && styles.segmentLabelActive,
+                ]}
+              >
+                Đặt theo giờ
+              </Text>
+            </TouchableOpacity>
           </View>
-        </View>
+        ) : null}
 
-        <View style={styles.datesRow}>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            style={styles.dateBox}
-            onPress={() => openDatePicker('checkIn')}
-          >
-            <Ionicons name="calendar-outline" size={20} color={COLORS.primary} />
-            <View style={styles.dateTextCol}>
-              <Text style={styles.dateLabel}>Check-in</Text>
-              <Text style={styles.dateValue}>{formatShortDate(checkIn)}</Text>
+        {effectiveBookingType === 'HOURLY' ? (
+          /* Hourly Date + Time Slot + Duration Selector */
+          <View style={styles.hourlySection}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>Chọn ngày & khung giờ</Text>
+              <View style={styles.nightsBadge}>
+                <Text style={styles.nightsBadgeText}>{durationHours} giờ</Text>
+              </View>
             </View>
-          </TouchableOpacity>
 
-          <TouchableOpacity
-            activeOpacity={0.85}
-            style={styles.dateBox}
-            onPress={() => openDatePicker('checkOut')}
-          >
-            <Ionicons name="calendar-outline" size={20} color={COLORS.primary} />
-            <View style={styles.dateTextCol}>
-              <Text style={styles.dateLabel}>Check-out</Text>
-              <Text style={styles.dateValue}>{formatShortDate(checkOut)}</Text>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={styles.singleDateBox}
+              onPress={() => openDatePicker('checkIn')}
+            >
+              <Ionicons name="calendar-outline" size={20} color={COLORS.primary} />
+              <View style={styles.dateTextCol}>
+                <Text style={styles.dateLabel}>Ngày nhận phòng</Text>
+                <Text style={styles.dateValue}>{formatShortDate(checkIn)}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={COLORS.placeholder} />
+            </TouchableOpacity>
+
+            <View style={styles.subLabelRow}>
+              <Text style={styles.subLabel}>Giờ nhận phòng</Text>
+              {loadingSlots ? (
+                <ActivityIndicator size="small" color={COLORS.primary} />
+              ) : null}
             </View>
-          </TouchableOpacity>
-        </View>
+            <View style={styles.timeSlotsGrid}>
+              {slotStatuses.map(({ slot, isPast, isBooked, disabled }) => {
+                const isSelected = !disabled && startTime === slot;
+                return (
+                  <TouchableOpacity
+                    key={slot}
+                    activeOpacity={0.8}
+                    disabled={disabled}
+                    style={[
+                      styles.timeChip,
+                      isSelected && styles.timeChipActive,
+                      disabled && styles.timeChipDisabled,
+                    ]}
+                    onPress={() => setStartTime(slot)}
+                  >
+                    <Text
+                      style={[
+                        styles.timeChipText,
+                        isSelected && styles.timeChipTextActive,
+                        disabled && styles.timeChipTextDisabled,
+                      ]}
+                    >
+                      {slot}
+                    </Text>
+                    {isBooked ? (
+                      <Text style={styles.slotBookedTag}>Đã đặt</Text>
+                    ) : isPast ? (
+                      <Text style={styles.slotPastTag}>Đã qua</Text>
+                    ) : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {!loadingSlots && !hasAnyAvailableSlot ? (
+              <View style={styles.noSlotsBanner}>
+                <Ionicons name="alert-circle-outline" size={16} color={COLORS.error} />
+                <Text style={styles.noSlotsText}>
+                  Tất cả khung giờ ngày này đã kín hoặc đã qua. Vui lòng chọn ngày khác.
+                </Text>
+              </View>
+            ) : null}
+
+            <Text style={styles.subLabel}>Thời lượng thuê</Text>
+            <View style={styles.durationRow}>
+              {durationStatuses.map(({ hr, isBooked, disabled }) => {
+                const isSelected = !disabled && durationHours === hr;
+                return (
+                  <TouchableOpacity
+                    key={hr}
+                    activeOpacity={0.8}
+                    disabled={disabled}
+                    style={[
+                      styles.durationChip,
+                      isSelected && styles.durationChipActive,
+                      disabled && styles.timeChipDisabled,
+                    ]}
+                    onPress={() => setDurationHours(hr)}
+                  >
+                    <Text
+                      style={[
+                        styles.durationChipText,
+                        isSelected && styles.durationChipTextActive,
+                        disabled && styles.timeChipTextDisabled,
+                      ]}
+                    >
+                      {hr} giờ
+                    </Text>
+                    {isBooked ? <Text style={styles.slotBookedTag}>Đã đặt</Text> : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {startTime && hasAnyAvailableSlot ? (
+              <View style={styles.hourlyPreviewCard}>
+                <Ionicons name="time-outline" size={18} color={COLORS.primary} />
+                <View style={styles.hourlyPreviewBody}>
+                  <Text style={styles.hourlyPreviewTitle}>
+                    Nhận phòng {startTime} → Trả dự kiến {expectedCheckoutSlot.time}
+                    {expectedCheckoutSlot.nextDay ? ' (+1 ngày)' : ''}
+                  </Text>
+                  <Text style={styles.hourlyPreviewSub}>
+                    {formatCurrency(selectedRoom?.hourlyPrice ?? 0)} × {durationHours} giờ ={' '}
+                    {formatCurrency(totalPrice)}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+          </View>
+        ) : (
+          /* Standard Overnight Select Dates */
+          <>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>Select Dates</Text>
+              <View style={styles.nightsBadge}>
+                <Text style={styles.nightsBadgeText}>
+                  {nights} {nights > 1 ? 'nights' : 'night'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.datesRow}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={styles.dateBox}
+                onPress={() => openDatePicker('checkIn')}
+              >
+                <Ionicons name="calendar-outline" size={20} color={COLORS.primary} />
+                <View style={styles.dateTextCol}>
+                  <Text style={styles.dateLabel}>Check-in</Text>
+                  <Text style={styles.dateValue}>{formatShortDate(checkIn)}</Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={styles.dateBox}
+                onPress={() => openDatePicker('checkOut')}
+              >
+                <Ionicons name="calendar-outline" size={20} color={COLORS.primary} />
+                <View style={styles.dateTextCol}>
+                  <Text style={styles.dateLabel}>Check-out</Text>
+                  <Text style={styles.dateValue}>{formatShortDate(checkOut)}</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
 
         {/* Guests Stepper */}
         <View style={styles.guestsCard}>
@@ -519,6 +876,7 @@ export function BookingScreen({ route, navigation }: Props) {
           title="Continue"
           onPress={handleContinue}
           loading={isSubmitting}
+          disabled={effectiveBookingType === 'HOURLY' && (!startTime || !hasAnyAvailableSlot)}
           style={styles.continueBtn}
         />
       </View>
@@ -736,6 +1094,184 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '400',
     color: COLORS.textSecondary,
+  },
+  roomHourlyInline: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.primary,
+    marginTop: 2,
+  },
+  segmentedContainer: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surface,
+    borderRadius: BORDER_RADIUS.md,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: SPACING.lg,
+    gap: 4,
+  },
+  segmentItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: BORDER_RADIUS.sm + 2,
+  },
+  segmentItemActive: {
+    backgroundColor: COLORS.primary,
+  },
+  segmentLabel: {
+    ...TYPOGRAPHY.caption,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  segmentLabelActive: {
+    color: COLORS.white,
+  },
+  hourlySection: {
+    marginBottom: SPACING.md,
+  },
+  singleDateBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.card,
+    borderRadius: BORDER_RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.md,
+    gap: SPACING.sm + 2,
+    marginBottom: SPACING.md,
+    ...SHADOWS.subtle,
+  },
+  subLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.sm,
+  },
+  subLabel: {
+    ...TYPOGRAPHY.caption,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.sm,
+  },
+  timeSlotsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  timeChip: {
+    width: '22.8%',
+    minHeight: 46,
+    paddingVertical: 8,
+    borderRadius: BORDER_RADIUS.md,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timeChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  timeChipDisabled: {
+    backgroundColor: '#EEF2F7',
+    borderColor: COLORS.border,
+    opacity: 0.65,
+  },
+  timeChipText: {
+    ...TYPOGRAPHY.caption,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  timeChipTextActive: {
+    color: COLORS.white,
+  },
+  timeChipTextDisabled: {
+    color: COLORS.placeholder,
+  },
+  slotBookedTag: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: COLORS.error,
+    marginTop: 2,
+  },
+  slotPastTag: {
+    fontSize: 9,
+    fontWeight: '600',
+    color: COLORS.placeholder,
+    marginTop: 2,
+  },
+  noSlotsBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FDECEC',
+    borderRadius: BORDER_RADIUS.md,
+    padding: SPACING.md,
+    marginBottom: SPACING.md,
+  },
+  noSlotsText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.error,
+    flex: 1,
+    fontWeight: '600',
+  },
+  durationRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  durationChip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: BORDER_RADIUS.md,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  durationChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  durationChipText: {
+    ...TYPOGRAPHY.caption,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  durationChipTextActive: {
+    color: COLORS.white,
+  },
+  hourlyPreviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm + 2,
+    backgroundColor: COLORS.secondary,
+    borderRadius: BORDER_RADIUS.md,
+    padding: SPACING.md,
+  },
+  hourlyPreviewBody: {
+    flex: 1,
+  },
+  hourlyPreviewTitle: {
+    ...TYPOGRAPHY.bodySmall,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  hourlyPreviewSub: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
   datesRow: {
     flexDirection: 'row',

@@ -1,3 +1,4 @@
+import { BookingType } from '../constants/bookingStatus';
 import { Room } from './room.types';
 
 export interface Destination {
@@ -17,6 +18,8 @@ export interface Hotel {
   thumbnailUrl?: string | null;
   minPrice?: number;
   pricePerNightFrom?: number;
+  supportsHourly: boolean;
+  minHourlyPrice?: number | null;
   createdAt: string;
 }
 
@@ -41,6 +44,7 @@ export interface HotelSearchParams {
   keyword?: string;
   search?: string;
   city?: string;
+  bookingType?: BookingType;
   minRating?: number;
   minPrice?: number;
   maxPrice?: number;

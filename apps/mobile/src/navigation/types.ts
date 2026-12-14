@@ -1,4 +1,5 @@
 import { NavigatorScreenParams } from '@react-navigation/native';
+import { BookingType } from '@hotel-booking/shared';
 
 export type AuthStackParamList = {
   Login: undefined;
@@ -7,7 +8,7 @@ export type AuthStackParamList = {
 
 export type MainTabParamList = {
   Home: undefined;
-  Search: { city?: string; keyword?: string } | undefined;
+  Search: { city?: string; keyword?: string; bookingType?: BookingType } | undefined;
   MyBookings: undefined;
   Profile: undefined;
 };
@@ -15,12 +16,14 @@ export type MainTabParamList = {
 export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList>;
   HotelDetail: { hotelId: number };
-  Booking: { hotelId: number; roomId?: number };
+  Booking: { hotelId: number; roomId?: number; bookingType?: BookingType };
   PaymentGateway: {
     bookingId: number;
     bookingCode: string;
     hotelName: string;
     roomType: string;
+    bookingType?: BookingType;
+    durationHours?: number | null;
     checkIn: string;
     checkOut: string;
     totalPrice: number;
@@ -35,6 +38,8 @@ export type RootStackParamList = {
     bookingId: number;
     bookingCode: string;
     hotelName: string;
+    bookingType?: BookingType;
+    durationHours?: number | null;
     checkIn: string;
     checkOut: string;
     totalPrice: number;

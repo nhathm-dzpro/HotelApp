@@ -3,6 +3,7 @@ import { prisma } from '../config/prisma';
 import { sendError, sendSuccess } from '../utils/apiResponse';
 import authRoutes from './auth.routes';
 import hotelRoutes from './hotel.routes';
+import roomRoutes from './room.routes';
 import bookingRoutes from './booking.routes';
 import userRoutes from './user.routes';
 import destinationRoutes from './destination.routes';
@@ -34,6 +35,7 @@ router.get('/health', async (_req, res) => {
 
 router.use('/auth', authRoutes);
 router.use('/hotels', hotelRoutes);
+router.use('/rooms', roomRoutes);
 router.use('/destinations', destinationRoutes);
 router.use('/bookings', bookingRoutes);
 router.use('/reviews', reviewRoutes);

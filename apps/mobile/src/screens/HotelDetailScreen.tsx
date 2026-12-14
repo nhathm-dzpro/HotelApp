@@ -11,7 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { HotelDetail, Room } from '@hotel-booking/shared';
+import { BookingType, HotelDetail, Room } from '@hotel-booking/shared';
 import { RootStackParamList } from '../navigation/types';
 import { Loading } from '../components/Loading';
 import { Button } from '../components/Button';
@@ -40,6 +40,7 @@ export function HotelDetailScreen({ route, navigation }: Props) {
   const { favoriteMap, toggleFavorite } = useFavoriteStore();
   const isFavorite = Boolean(favoriteMap[hotelId]);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
+  const [bookingType, setBookingType] = useState<BookingType>('OVERNIGHT');
 
   useEffect(() => {
     hotelService
@@ -53,6 +54,13 @@ export function HotelDetailScreen({ route, navigation }: Props) {
       .catch(() => setHotel(null))
       .finally(() => setLoading(false));
   }, [hotelId]);
+
+  const handleSelectRoom = (room: Room) => {
+    setSelectedRoom(room);
+    if (!room.supportsHourly || !room.hourlyPrice) {
+      setBookingType('OVERNIGHT');
+    }
+  };
 
   if (loading) {
     return <Loading message="Đang tải thông tin khách sạn..." />;
@@ -70,7 +78,12 @@ export function HotelDetailScreen({ route, navigation }: Props) {
   }
 
   const heroImage = hotel.images[0] ?? hotel.thumbnailUrl;
-  const activePrice = selectedRoom?.price ?? hotel.minPrice ?? hotel.pricePerNightFrom ?? 0;
+  const canBookHourly = Boolean(selectedRoom?.supportsHourly && selectedRoom?.hourlyPrice);
+  const effectiveBookingType: BookingType = canBookHourly ? bookingType : 'OVERNIGHT';
+  const activePrice =
+    effectiveBookingType === 'HOURLY' && selectedRoom?.hourlyPrice
+      ? selectedRoom.hourlyPrice
+      : selectedRoom?.price ?? hotel.minPrice ?? hotel.pricePerNightFrom ?? 0;
 
   const handleBookNow = () => {
     const roomToBook = selectedRoom ?? hotel.rooms[0];
@@ -81,6 +94,7 @@ export function HotelDetailScreen({ route, navigation }: Props) {
     navigation.navigate('Booking', {
       hotelId: hotel.id,
       roomId: roomToBook.id,
+      bookingType: effectiveBookingType,
     });
   };
 
@@ -151,6 +165,56 @@ export function HotelDetailScreen({ route, navigation }: Props) {
             ))}
           </View>
 
+          {/* Segmented Control for Hourly-capable room */}
+          {canBookHourly ? (
+            <View style={styles.segmentedWrap}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={[
+                  styles.segmentBtn,
+                  effectiveBookingType === 'OVERNIGHT' && styles.segmentBtnActive,
+                ]}
+                onPress={() => setBookingType('OVERNIGHT')}
+              >
+                <Ionicons
+                  name="moon-outline"
+                  size={15}
+                  color={effectiveBookingType === 'OVERNIGHT' ? COLORS.white : COLORS.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.segmentText,
+                    effectiveBookingType === 'OVERNIGHT' && styles.segmentTextActive,
+                  ]}
+                >
+                  Đặt theo đêm
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={[
+                  styles.segmentBtn,
+                  effectiveBookingType === 'HOURLY' && styles.segmentBtnActive,
+                ]}
+                onPress={() => setBookingType('HOURLY')}
+              >
+                <Ionicons
+                  name="time-outline"
+                  size={15}
+                  color={effectiveBookingType === 'HOURLY' ? COLORS.white : COLORS.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.segmentText,
+                    effectiveBookingType === 'HOURLY' && styles.segmentTextActive,
+                  ]}
+                >
+                  Đặt theo giờ
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           {/* 3-Tab Switcher */}
           <View style={styles.tabsRow}>
             {(
@@ -195,7 +259,7 @@ export function HotelDetailScreen({ route, navigation }: Props) {
                     key={room.id}
                     activeOpacity={0.85}
                     style={[styles.roomCard, isSelected && styles.roomCardSelected]}
-                    onPress={() => setSelectedRoom(room)}
+                    onPress={() => handleSelectRoom(room)}
                   >
                     {roomThumb ? (
                       <Image source={{ uri: roomThumb }} style={styles.roomThumb} />
@@ -220,6 +284,14 @@ export function HotelDetailScreen({ route, navigation }: Props) {
                         {formatCurrency(room.price)}
                         <Text style={styles.perNight}> / night</Text>
                       </Text>
+                      {room.supportsHourly && room.hourlyPrice ? (
+                        <View style={styles.roomHourlyRow}>
+                          <Ionicons name="time-outline" size={12} color={COLORS.primary} />
+                          <Text style={styles.roomHourlyText}>
+                            Theo giờ: {formatCurrency(room.hourlyPrice)} / giờ
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                   </TouchableOpacity>
                 );
@@ -258,7 +330,9 @@ export function HotelDetailScreen({ route, navigation }: Props) {
         <View>
           <Text style={styles.bottomPrice}>
             {formatCurrency(activePrice)}
-            <Text style={styles.perNight}> / night</Text>
+            <Text style={styles.perNight}>
+              {effectiveBookingType === 'HOURLY' ? ' / giờ' : ' / night'}
+            </Text>
           </Text>
           {selectedRoom ? (
             <Text style={styles.selectedRoomHint} numberOfLines={1}>
@@ -374,6 +448,48 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.caption,
     fontSize: 11,
     color: COLORS.textSecondary,
+  },
+  segmentedWrap: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.background,
+    borderRadius: BORDER_RADIUS.md,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: SPACING.lg,
+    gap: 4,
+  },
+  segmentBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: BORDER_RADIUS.sm + 2,
+  },
+  segmentBtnActive: {
+    backgroundColor: COLORS.primary,
+  },
+  segmentText: {
+    ...TYPOGRAPHY.caption,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  segmentTextActive: {
+    color: COLORS.white,
+  },
+  roomHourlyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  roomHourlyText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.primary,
   },
   tabsRow: {
     flexDirection: 'row',

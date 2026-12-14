@@ -48,3 +48,54 @@ export function diffDaysIso(startIso: string, endIso: string): number {
   const end = new Date(`${endIso}T00:00:00Z`).getTime();
   return Math.max(0, Math.round((end - start) / (1000 * 60 * 60 * 24)));
 }
+
+export function formatTimeHHMM(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function formatDateTimeShort(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  const time = formatTimeHHMM(isoString);
+  const localIso = toIsoDateString(date);
+  return `${time} · ${formatShortDate(localIso)}`;
+}
+
+export function formatBookingDateRange(
+  checkIn: string,
+  checkOut: string,
+  bookingType?: 'OVERNIGHT' | 'HOURLY',
+): string {
+  if (bookingType === 'HOURLY') {
+    const startDate = new Date(checkIn);
+    if (!Number.isNaN(startDate.getTime())) {
+      const localDateIso = toIsoDateString(startDate);
+      return `${formatTimeHHMM(checkIn)} – ${formatTimeHHMM(checkOut)} · ${formatShortDate(localDateIso)}`;
+    }
+  }
+  return `${formatShortDate(checkIn.slice(0, 10))} – ${formatShortDate(checkOut.slice(0, 10))}`;
+}
+
+export function addHoursToTimeSlot(
+  timeSlot: string,
+  hours: number,
+): { time: string; nextDay: boolean } {
+  const [hhRaw, mmRaw] = timeSlot.split(':').map(Number);
+  const totalMinutes = (hhRaw || 0) * 60 + (mmRaw || 0) + hours * 60;
+  const nextDay = totalMinutes >= 24 * 60;
+  const wrapped = totalMinutes % (24 * 60);
+  const hh = String(Math.floor(wrapped / 60)).padStart(2, '0');
+  const mm = String(wrapped % 60).padStart(2, '0');
+  return { time: `${hh}:${mm}`, nextDay };
+}
+
+export function buildLocalDateTimeIso(isoDate: string, timeSlot: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const [hh, mm] = timeSlot.split(':').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0, 0);
+  return dt.toISOString();
+}

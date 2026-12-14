@@ -1,4 +1,4 @@
-import { BookingStatus, PaymentStatus, RefundStatus } from '../constants/bookingStatus';
+import { BookingStatus, BookingType, PaymentStatus, RefundStatus } from '../constants/bookingStatus';
 
 export interface PaymentAttempt {
   id: number;
@@ -48,6 +48,8 @@ export interface BookingResponse {
   bookingCode: string;
   userId: number;
   roomId: number;
+  bookingType: BookingType;
+  durationHours?: number | null;
   checkIn: string;
   checkOut: string;
   nights: number;

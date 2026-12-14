@@ -376,14 +376,18 @@ export async function confirmPayment(
       include: bookingInclude,
     });
 
+    const isHourly = confirmed.bookingType === 'HOURLY';
     const checkInIso = confirmed.checkIn.toISOString().slice(0, 10);
     const checkOutIso = confirmed.checkOut.toISOString().slice(0, 10);
+    const stayLabel = isHourly
+      ? `Theo giờ (${confirmed.durationHours ?? 1} giờ · ${checkInIso})`
+      : `${checkInIso} → ${checkOutIso}`;
 
     await tx.notification.create({
       data: {
         userId,
         title: 'Đặt phòng thành công!',
-        message: `Đơn ${bookingCode} tại ${hotelName} (${checkInIso} → ${checkOutIso}) đã thanh toán ${payment.amount.toLocaleString('vi-VN')} ₫ thành công qua ${payment.paymentMethodName}.`,
+        message: `Đơn ${bookingCode} tại ${hotelName} (${stayLabel}) đã thanh toán ${payment.amount.toLocaleString('vi-VN')} ₫ thành công qua ${payment.paymentMethodName}.`,
         type: 'booking_confirmed',
       },
     });

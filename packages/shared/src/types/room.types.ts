@@ -9,7 +9,14 @@ export interface Room {
   hotelId: number;
   roomType: string;
   price: number;
+  supportsHourly: boolean;
+  hourlyPrice?: number | null;
   capacity: number;
   quantity: number;
   images: RoomImage[];
+}
+
+export interface BookedSlot {
+  checkIn: string;
+  checkOut: string;
 }

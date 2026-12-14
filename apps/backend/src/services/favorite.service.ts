@@ -42,7 +42,13 @@ export async function listUserFavorites(userId: number): Promise<Hotel[]> {
     include: {
       hotel: {
         include: {
-          rooms: { select: { price: true } },
+          rooms: {
+            select: {
+              price: true,
+              supportsHourly: true,
+              hourlyPrice: true,
+            },
+          },
           _count: { select: { reviews: true } },
         },
       },
@@ -53,6 +59,12 @@ export async function listUserFavorites(userId: number): Promise<Hotel[]> {
   return favorites.map(({ hotel }) => {
     const prices = hotel.rooms.map((r) => Number(r.price));
     const minPrice = prices.length > 0 ? Math.min(...prices) : undefined;
+    const hourlyPrices = hotel.rooms
+      .filter((r) => r.supportsHourly && r.hourlyPrice !== null && Number(r.hourlyPrice) > 0)
+      .map((r) => Number(r.hourlyPrice));
+    const supportsHourly = hourlyPrices.length > 0;
+    const minHourlyPrice = supportsHourly ? Math.min(...hourlyPrices) : null;
+
     return {
       id: hotel.id,
       name: hotel.name,
@@ -64,6 +76,8 @@ export async function listUserFavorites(userId: number): Promise<Hotel[]> {
       thumbnailUrl: hotel.thumbnailUrl,
       minPrice,
       pricePerNightFrom: minPrice,
+      supportsHourly,
+      minHourlyPrice,
       createdAt: hotel.createdAt.toISOString(),
     };
   });

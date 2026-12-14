@@ -14,6 +14,13 @@ export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
   [BOOKING_STATUS.COMPLETED]: 'Hoàn thành',
 };
 
+export const BOOKING_TYPES = {
+  OVERNIGHT: 'OVERNIGHT',
+  HOURLY: 'HOURLY',
+} as const;
+
+export type BookingType = (typeof BOOKING_TYPES)[keyof typeof BOOKING_TYPES];
+
 export const PAYMENT_STATUS = {
   PENDING: 'PENDING',
   PROCESSING: 'PROCESSING',

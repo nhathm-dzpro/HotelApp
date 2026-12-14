@@ -18,7 +18,7 @@ import {
 } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Hotel, HotelSearchParams } from '@hotel-booking/shared';
+import { BookingType, Hotel, HotelSearchParams } from '@hotel-booking/shared';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { ScreenWrapper } from '../components/ScreenWrapper';
 import { Header } from '../components/Header';
@@ -37,6 +37,13 @@ type SearchNavProp = CompositeNavigationProp<
 type SearchRouteProp = RouteProp<MainTabParamList, 'Search'>;
 
 type SortOption = NonNullable<HotelSearchParams['sortBy']>;
+type SearchBookingMode = 'ALL' | BookingType;
+
+const BOOKING_MODE_CHIPS: { key: SearchBookingMode; label: string }[] = [
+  { key: 'ALL', label: 'Tất cả' },
+  { key: 'OVERNIGHT', label: 'Theo đêm' },
+  { key: 'HOURLY', label: 'Theo giờ (1–2h)' },
+];
 
 const RATING_CHIPS: { label: string; value?: number }[] = [
   { label: 'All', value: undefined },
@@ -57,6 +64,9 @@ export function SearchScreen() {
 
   const [keyword, setKeyword] = useState(route.params?.keyword ?? '');
   const [selectedCity, setSelectedCity] = useState<string | undefined>(route.params?.city);
+  const [bookingMode, setBookingMode] = useState<SearchBookingMode>(
+    route.params?.bookingType ?? 'ALL',
+  );
   const [minRating, setMinRating] = useState<number | undefined>(undefined);
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
@@ -74,7 +84,7 @@ export function SearchScreen() {
 
   const debouncedKeyword = useDebounce(keyword, 350);
 
-  // Sync params when navigated from HomeScreen (e.g. Popular Destinations)
+  // Sync params when navigated from HomeScreen (e.g. Popular Destinations or Hourly filter)
   useEffect(() => {
     if (route.params?.city !== undefined) {
       setSelectedCity(route.params.city);
@@ -82,7 +92,10 @@ export function SearchScreen() {
     if (route.params?.keyword !== undefined) {
       setKeyword(route.params.keyword);
     }
-  }, [route.params?.city, route.params?.keyword]);
+    if (route.params?.bookingType !== undefined) {
+      setBookingMode(route.params.bookingType);
+    }
+  }, [route.params?.city, route.params?.keyword, route.params?.bookingType]);
 
   const fetchHotels = useCallback(async () => {
     setLoading(true);
@@ -93,11 +106,12 @@ export function SearchScreen() {
       const res = await hotelService.getHotels({
         keyword: debouncedKeyword.trim() || undefined,
         city: selectedCity || undefined,
+        bookingType: bookingMode === 'ALL' ? undefined : bookingMode,
         minRating,
         minPrice: parsedMin && !Number.isNaN(parsedMin) ? parsedMin : undefined,
         maxPrice: parsedMax && !Number.isNaN(parsedMax) ? parsedMax : undefined,
         sortBy,
-        limit: 20,
+        limit: 30,
       });
       setResults(res.items);
     } catch {
@@ -105,7 +119,7 @@ export function SearchScreen() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedKeyword, selectedCity, minRating, minPrice, maxPrice, sortBy]);
+  }, [debouncedKeyword, selectedCity, bookingMode, minRating, minPrice, maxPrice, sortBy]);
 
   useEffect(() => {
     void fetchHotels();
@@ -134,6 +148,7 @@ export function SearchScreen() {
     setSortBy('rating');
     setMinRating(undefined);
     setSelectedCity(undefined);
+    setBookingMode('ALL');
     setFilterModalVisible(false);
   };
 
@@ -161,6 +176,38 @@ export function SearchScreen() {
           </View>
         </View>
       ) : null}
+
+      {/* Booking Mode Quick Chips */}
+      <View style={styles.modeChipsWrapper}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsRow}
+        >
+          {BOOKING_MODE_CHIPS.map((chip) => {
+            const isActive = bookingMode === chip.key;
+            return (
+              <TouchableOpacity
+                key={chip.key}
+                activeOpacity={0.8}
+                style={[styles.modeChip, isActive && styles.chipActive]}
+                onPress={() => setBookingMode(chip.key)}
+              >
+                {chip.key === 'HOURLY' ? (
+                  <Ionicons
+                    name="time-outline"
+                    size={14}
+                    color={isActive ? COLORS.white : COLORS.primary}
+                  />
+                ) : null}
+                <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
+                  {chip.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {/* Horizontal Filter Chips */}
       <View style={styles.chipsRowWrapper}>
@@ -322,6 +369,20 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.caption,
     color: COLORS.primary,
     fontWeight: '600',
+  },
+  modeChipsWrapper: {
+    marginBottom: SPACING.sm,
+  },
+  modeChip: {
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: SPACING.md + 2,
+    borderRadius: BORDER_RADIUS.full,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   chipsRowWrapper: {
     marginBottom: SPACING.md,

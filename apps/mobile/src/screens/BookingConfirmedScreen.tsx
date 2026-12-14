@@ -7,13 +7,23 @@ import { ScreenWrapper } from '../components/ScreenWrapper';
 import { Button } from '../components/Button';
 import { BORDER_RADIUS, COLORS, SPACING, TYPOGRAPHY } from '../theme/theme';
 import { formatCurrency } from '../utils/formatCurrency';
-import { formatShortDate } from '../utils/formatDate';
+import { formatDateTimeShort, formatShortDate } from '../utils/formatDate';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'BookingConfirmed'>;
 
 export function BookingConfirmedScreen({ route, navigation }: Props) {
-  const { bookingCode, hotelName, checkIn, checkOut, totalPrice, paymentLabel } = route.params;
+  const {
+    bookingCode,
+    hotelName,
+    bookingType,
+    durationHours,
+    checkIn,
+    checkOut,
+    totalPrice,
+    paymentLabel,
+  } = route.params;
   const paidViaLabel = `Paid via ${paymentLabel || 'VNPay'}`;
+  const isHourly = bookingType === 'HOURLY';
 
   return (
     <ScreenWrapper style={styles.container}>
@@ -47,14 +57,25 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
           </Text>
         </View>
 
+        {isHourly ? (
+          <View style={styles.row}>
+            <Text style={styles.label}>Loại đặt phòng</Text>
+            <Text style={styles.value}>Theo giờ ({durationHours ?? 1} giờ)</Text>
+          </View>
+        ) : null}
+
         <View style={styles.row}>
           <Text style={styles.label}>Check-in</Text>
-          <Text style={styles.value}>{formatShortDate(checkIn)}</Text>
+          <Text style={styles.value}>
+            {isHourly ? formatDateTimeShort(checkIn) : formatShortDate(checkIn)}
+          </Text>
         </View>
 
         <View style={styles.row}>
           <Text style={styles.label}>Check-out</Text>
-          <Text style={styles.value}>{formatShortDate(checkOut)}</Text>
+          <Text style={styles.value}>
+            {isHourly ? formatDateTimeShort(checkOut) : formatShortDate(checkOut)}
+          </Text>
         </View>
 
         <View style={styles.row}>

@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { CompositeNavigationProp, useFocusEffect, useNavigation } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Destination, Hotel } from '@hotel-booking/shared';
+import { BookingType, Destination, Hotel } from '@hotel-booking/shared';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { ScreenWrapper } from '../components/ScreenWrapper';
 import { HotelCard } from '../components/HotelCard';
@@ -33,6 +33,14 @@ type HomeNavProp = CompositeNavigationProp<
 const PROMO_BANNER_URL =
   'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1000&q=80';
 
+type HomeModeFilter = 'ALL' | BookingType;
+
+const MODE_FILTER_CHIPS: { key: HomeModeFilter; label: string }[] = [
+  { key: 'ALL', label: 'Tất cả' },
+  { key: 'OVERNIGHT', label: 'Theo đêm' },
+  { key: 'HOURLY', label: 'Theo giờ (1–2h)' },
+];
+
 export function HomeScreen() {
   const navigation = useNavigation<HomeNavProp>();
   const { user } = useAuth();
@@ -41,30 +49,37 @@ export function HomeScreen() {
 
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [hotels, setHotels] = useState<Hotel[]>([]);
+  const [modeFilter, setModeFilter] = useState<HomeModeFilter>('ALL');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadData = useCallback(async () => {
-    try {
-      const [destRes, hotelRes] = await Promise.all([
-        hotelService.getDestinations(),
-        hotelService.getHotels({ limit: 10 }),
-        fetchFavorites(),
-        fetchNotifications(),
-      ]);
-      setDestinations(destRes);
-      setHotels(hotelRes.items);
-    } catch {
-      // Keep previous data on network failure
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [fetchFavorites, fetchNotifications]);
+  const loadData = useCallback(
+    async (selectedMode: HomeModeFilter = modeFilter) => {
+      try {
+        const [destRes, hotelRes] = await Promise.all([
+          hotelService.getDestinations(),
+          hotelService.getHotels({
+            bookingType: selectedMode === 'ALL' ? undefined : selectedMode,
+            limit: 12,
+          }),
+          fetchFavorites(),
+          fetchNotifications(),
+        ]);
+        setDestinations(destRes);
+        setHotels(hotelRes.items);
+      } catch {
+        // Keep previous data on network failure
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [fetchFavorites, fetchNotifications, modeFilter],
+  );
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadData(modeFilter);
+  }, [loadData, modeFilter]);
 
   useFocusEffect(
     useCallback(() => {
@@ -75,7 +90,7 @@ export function HomeScreen() {
 
   const handleRefresh = () => {
     setRefreshing(true);
-    void loadData();
+    void loadData(modeFilter);
   };
 
   if (loading) {
@@ -185,12 +200,46 @@ export function HomeScreen() {
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Recommended Hotels</Text>
           <TouchableOpacity
-            onPress={() => navigation.navigate('Search')}
+            onPress={() =>
+              navigation.navigate('Search', {
+                bookingType: modeFilter === 'ALL' ? undefined : modeFilter,
+              })
+            }
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Text style={styles.seeAllText}>See all →</Text>
           </TouchableOpacity>
         </View>
+
+        {/* Quick Booking Type Chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.modeChipsRow}
+        >
+          {MODE_FILTER_CHIPS.map((chip) => {
+            const isActive = modeFilter === chip.key;
+            return (
+              <TouchableOpacity
+                key={chip.key}
+                activeOpacity={0.8}
+                style={[styles.modeChip, isActive && styles.modeChipActive]}
+                onPress={() => setModeFilter(chip.key)}
+              >
+                {chip.key === 'HOURLY' ? (
+                  <Ionicons
+                    name="time-outline"
+                    size={14}
+                    color={isActive ? COLORS.white : COLORS.primary}
+                  />
+                ) : null}
+                <Text style={[styles.modeChipText, isActive && styles.modeChipTextActive]}>
+                  {chip.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
         {hotels.length > 0 ? (
           hotels.map((hotel) => (
@@ -326,6 +375,35 @@ const styles = StyleSheet.create({
   sectionTitle: {
     ...TYPOGRAPHY.h2,
     color: COLORS.text,
+  },
+  modeChipsRow: {
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+    paddingVertical: 2,
+  },
+  modeChip: {
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: SPACING.md + 2,
+    borderRadius: BORDER_RADIUS.full,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  modeChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  modeChipText: {
+    ...TYPOGRAPHY.caption,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  modeChipTextActive: {
+    color: COLORS.white,
   },
   seeAllText: {
     ...TYPOGRAPHY.bodySmall,

@@ -1,12 +1,15 @@
 import crypto from 'crypto';
 import {
   BookingStatus as PrismaBookingStatus,
+  BookingType as PrismaBookingType,
   PaymentStatus as PrismaPaymentStatus,
   Prisma,
   RefundStatus as PrismaRefundStatus,
 } from '@prisma/client';
 import {
   BOOKING_STATUS,
+  BOOKING_TYPES,
+  BookedSlot,
   BookingResponse,
   CreateBookingRequest,
 } from '@hotel-booking/shared';
@@ -52,7 +55,8 @@ export function mapBooking(
   record: BookingWithRelations,
   reviewedHotelIds?: Set<number>,
 ): BookingResponse {
-  const nights = Math.max(1, calculateNights(record.checkIn, record.checkOut));
+  const isHourly = record.bookingType === PrismaBookingType.HOURLY;
+  const nights = isHourly ? 0 : Math.max(1, calculateNights(record.checkIn, record.checkOut));
   const hotelId = record.room?.hotel.id;
   const coverImage = record.room?.hotel.thumbnailUrl ?? null;
 
@@ -67,8 +71,14 @@ export function mapBooking(
     bookingCode: formatBookingCode(record.id),
     userId: record.userId,
     roomId: record.roomId,
-    checkIn: record.checkIn.toISOString().slice(0, 10),
-    checkOut: record.checkOut.toISOString().slice(0, 10),
+    bookingType: record.bookingType,
+    durationHours: record.durationHours ?? null,
+    checkIn: isHourly
+      ? record.checkIn.toISOString()
+      : record.checkIn.toISOString().slice(0, 10),
+    checkOut: isHourly
+      ? record.checkOut.toISOString()
+      : record.checkOut.toISOString().slice(0, 10),
     nights,
     guests: record.guestsCount,
     guestsCount: record.guestsCount,
@@ -139,20 +149,148 @@ export function mapBooking(
   };
 }
 
+export async function getRoomBookedSlots(
+  roomId: number,
+  dateStr: string,
+): Promise<BookedSlot[]> {
+  if (!Number.isInteger(roomId) || roomId <= 0) {
+    throw new AppError('ID phòng không hợp lệ', 400);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    throw new AppError('Tham số date không hợp lệ (định dạng YYYY-MM-DD)', 400);
+  }
+
+  const room = await prisma.room.findUnique({
+    where: { id: roomId },
+    select: { id: true },
+  });
+  if (!room) {
+    throw new AppError('Không tìm thấy loại phòng yêu cầu', 404);
+  }
+
+  // Expand by ±12h around UTC day boundaries to safely cover all local timezones (e.g. UTC+7)
+  const dayStartUtc = new Date(`${dateStr}T00:00:00.000Z`);
+  const windowStart = new Date(dayStartUtc.getTime() - 12 * 60 * 60 * 1000);
+  const windowEnd = new Date(dayStartUtc.getTime() + 36 * 60 * 60 * 1000);
+
+  const activeBookings = await prisma.booking.findMany({
+    where: {
+      roomId,
+      status: {
+        in: [PrismaBookingStatus.pending, PrismaBookingStatus.confirmed],
+      },
+      checkIn: { lt: windowEnd },
+      checkOut: { gt: windowStart },
+    },
+    select: {
+      checkIn: true,
+      checkOut: true,
+    },
+    orderBy: { checkIn: 'asc' },
+  });
+
+  return activeBookings.map((b) => ({
+    checkIn: b.checkIn.toISOString(),
+    checkOut: b.checkOut.toISOString(),
+  }));
+}
+
 export async function createBooking(
   userId: number,
   input: CreateBookingRequest,
 ): Promise<BookingResponse> {
+  const bookingType = input.bookingType ?? BOOKING_TYPES.OVERNIGHT;
   const todayIso = new Date().toISOString().slice(0, 10);
-  if (input.checkIn < todayIso) {
+
+  if (bookingType === BOOKING_TYPES.HOURLY) {
+    const durationHours = Number(input.durationHours);
+    if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 6) {
+      throw new AppError('Thời lượng thuê theo giờ phải từ 1 đến 6 giờ', 400);
+    }
+
+    const checkIn = new Date(input.checkIn);
+    if (Number.isNaN(checkIn.getTime())) {
+      throw new AppError('Thời điểm nhận phòng không hợp lệ', 400);
+    }
+
+    const checkInDateOnly = input.checkIn.slice(0, 10);
+    if (checkInDateOnly < todayIso) {
+      throw new AppError('Ngày nhận phòng không được nằm trong quá khứ', 400);
+    }
+
+    const checkOut = new Date(checkIn.getTime() + durationHours * 60 * 60 * 1000);
+
+    const created = await prisma.$transaction(async (tx) => {
+      const room = await tx.room.findUnique({
+        where: { id: input.roomId },
+      });
+
+      if (!room) {
+        throw new AppError('Không tìm thấy loại phòng yêu cầu', 404);
+      }
+      if (!room.supportsHourly || room.hourlyPrice === null || Number(room.hourlyPrice) <= 0) {
+        throw new AppError('Loại phòng này hiện chưa hỗ trợ đặt theo giờ', 400);
+      }
+      if (input.guests > room.capacity) {
+        throw new AppError(`Loại phòng này chỉ hỗ trợ tối đa ${room.capacity} khách`, 400);
+      }
+
+      const overlappingCount = await tx.booking.count({
+        where: {
+          roomId: room.id,
+          status: {
+            in: [PrismaBookingStatus.pending, PrismaBookingStatus.confirmed],
+          },
+          checkIn: { lt: checkOut },
+          checkOut: { gt: checkIn },
+        },
+      });
+
+      if (overlappingCount >= room.quantity) {
+        throw new AppError(
+          'Phòng đã kín lịch trong khung giờ bạn chọn. Vui lòng chọn khung giờ hoặc loại phòng khác.',
+          409,
+        );
+      }
+
+      const totalPrice = Math.round(Number(room.hourlyPrice)) * durationHours;
+
+      return tx.booking.create({
+        data: {
+          userId,
+          roomId: room.id,
+          bookingType: PrismaBookingType.HOURLY,
+          durationHours,
+          checkIn,
+          checkOut,
+          guestsCount: input.guests,
+          totalPrice,
+          status: PrismaBookingStatus.pending,
+        },
+        include: bookingInclude,
+      });
+    });
+
+    return mapBooking(created);
+  }
+
+  // Standard OVERNIGHT booking flow
+  if (!input.checkOut) {
+    throw new AppError('Vui lòng chọn ngày trả phòng', 400);
+  }
+
+  const checkInDateStr = input.checkIn.slice(0, 10);
+  const checkOutDateStr = input.checkOut.slice(0, 10);
+
+  if (checkInDateStr < todayIso) {
     throw new AppError('Ngày nhận phòng không được nằm trong quá khứ', 400);
   }
-  if (input.checkOut <= input.checkIn) {
+  if (checkOutDateStr <= checkInDateStr) {
     throw new AppError('Ngày trả phòng phải sau ngày nhận phòng', 400);
   }
 
-  const checkIn = new Date(`${input.checkIn}T00:00:00.000Z`);
-  const checkOut = new Date(`${input.checkOut}T00:00:00.000Z`);
+  const checkIn = new Date(`${checkInDateStr}T00:00:00.000Z`);
+  const checkOut = new Date(`${checkOutDateStr}T00:00:00.000Z`);
   const nights = calculateNights(checkIn, checkOut);
 
   if (Number.isNaN(nights) || nights <= 0) {
@@ -195,6 +333,8 @@ export async function createBooking(
       data: {
         userId,
         roomId: room.id,
+        bookingType: PrismaBookingType.OVERNIGHT,
+        durationHours: null,
         checkIn,
         checkOut,
         guestsCount: input.guests,

@@ -28,13 +28,21 @@ const FEATURED_DESTINATION_IMAGES: Record<string, string> = {
   'Hà Nội': 'https://images.unsplash.com/photo-1555921015-5532091f6026?w=600&q=80',
   'Ha Noi': 'https://images.unsplash.com/photo-1555921015-5532091f6026?w=600&q=80',
   'TP. Hồ Chí Minh': 'https://images.unsplash.com/photo-1583417319070-4a69db38a482?w=600&q=80',
+  'Đà Lạt': 'https://images.unsplash.com/photo-1510798831971-661eb04b3739?w=600&q=80',
+  'Da Lat': 'https://images.unsplash.com/photo-1510798831971-661eb04b3739?w=600&q=80',
+  'Hội An': 'https://images.unsplash.com/photo-1528127269322-539801943592?w=600&q=80',
+  'Hoi An': 'https://images.unsplash.com/photo-1528127269322-539801943592?w=600&q=80',
 };
 
 const FALLBACK_DESTINATION_IMAGE =
   'https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=600&q=80';
 
 type HotelWithListMeta = PrismaHotel & {
-  rooms?: { price: Prisma.Decimal }[];
+  rooms?: {
+    price: Prisma.Decimal;
+    supportsHourly: boolean;
+    hourlyPrice: Prisma.Decimal | null;
+  }[];
   _count?: { reviews: number };
 };
 
@@ -49,6 +57,12 @@ type ReviewWithUser = PrismaReview & {
 function mapHotel(record: HotelWithListMeta): Hotel {
   const prices = record.rooms?.map((r) => Number(r.price)) ?? [];
   const minPrice = prices.length > 0 ? Math.min(...prices) : undefined;
+  const hourlyPrices =
+    record.rooms
+      ?.filter((r) => r.supportsHourly && r.hourlyPrice !== null && Number(r.hourlyPrice) > 0)
+      .map((r) => Number(r.hourlyPrice)) ?? [];
+  const supportsHourly = hourlyPrices.length > 0;
+  const minHourlyPrice = supportsHourly ? Math.min(...hourlyPrices) : null;
 
   return {
     id: record.id,
@@ -61,6 +75,8 @@ function mapHotel(record: HotelWithListMeta): Hotel {
     thumbnailUrl: record.thumbnailUrl,
     minPrice,
     pricePerNightFrom: minPrice,
+    supportsHourly,
+    minHourlyPrice,
     createdAt: record.createdAt.toISOString(),
   };
 }
@@ -71,6 +87,8 @@ function mapRoom(record: RoomWithImages): Room {
     hotelId: record.hotelId,
     roomType: record.roomType,
     price: Number(record.price),
+    supportsHourly: record.supportsHourly,
+    hourlyPrice: record.hourlyPrice !== null ? Number(record.hourlyPrice) : null,
     capacity: record.capacity,
     quantity: record.quantity,
     images: record.images.map((img) => ({
@@ -119,15 +137,24 @@ export async function listHotels(params: HotelSearchParams): Promise<PaginatedRe
 
   const hasMinPrice = params.minPrice !== undefined && !Number.isNaN(params.minPrice);
   const hasMaxPrice = params.maxPrice !== undefined && !Number.isNaN(params.maxPrice);
-  if (hasMinPrice || hasMaxPrice) {
-    where.rooms = {
-      some: {
-        price: {
-          ...(hasMinPrice ? { gte: Number(params.minPrice) } : {}),
-          ...(hasMaxPrice ? { lte: Number(params.maxPrice) } : {}),
-        },
-      },
+  const roomFilter: Prisma.RoomWhereInput = {};
+
+  if (params.bookingType === 'HOURLY') {
+    roomFilter.supportsHourly = true;
+    roomFilter.hourlyPrice = {
+      gt: 0,
+      ...(hasMinPrice ? { gte: Number(params.minPrice) } : {}),
+      ...(hasMaxPrice ? { lte: Number(params.maxPrice) } : {}),
     };
+  } else if (hasMinPrice || hasMaxPrice) {
+    roomFilter.price = {
+      ...(hasMinPrice ? { gte: Number(params.minPrice) } : {}),
+      ...(hasMaxPrice ? { lte: Number(params.maxPrice) } : {}),
+    };
+  }
+
+  if (Object.keys(roomFilter).length > 0) {
+    where.rooms = { some: roomFilter };
   }
 
   const [total, records] = await Promise.all([
@@ -135,7 +162,13 @@ export async function listHotels(params: HotelSearchParams): Promise<PaginatedRe
     prisma.hotel.findMany({
       where,
       include: {
-        rooms: { select: { price: true } },
+        rooms: {
+          select: {
+            price: true,
+            supportsHourly: true,
+            hourlyPrice: true,
+          },
+        },
         _count: { select: { reviews: true } },
       },
       orderBy: [{ rating: 'desc' }, { id: 'desc' }],
@@ -146,7 +179,15 @@ export async function listHotels(params: HotelSearchParams): Promise<PaginatedRe
 
   let items = records.map(mapHotel);
 
-  if (params.sortBy === 'price_asc') {
+  if (params.bookingType === 'HOURLY') {
+    if (params.sortBy === 'price_desc') {
+      items = items.sort((a, b) => (b.minHourlyPrice ?? 0) - (a.minHourlyPrice ?? 0));
+    } else if (params.sortBy === 'price_asc' || !params.sortBy) {
+      items = items.sort(
+        (a, b) => (a.minHourlyPrice ?? Infinity) - (b.minHourlyPrice ?? Infinity),
+      );
+    }
+  } else if (params.sortBy === 'price_asc') {
     items = items.sort((a, b) => (a.minPrice ?? Infinity) - (b.minPrice ?? Infinity));
   } else if (params.sortBy === 'price_desc') {
     items = items.sort((a, b) => (b.minPrice ?? 0) - (a.minPrice ?? 0));

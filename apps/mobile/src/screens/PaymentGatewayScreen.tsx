@@ -26,6 +26,7 @@ import { useBookingStore } from '../store/bookingStore';
 import { useNotificationStore } from '../store/notificationStore';
 import { sendLocalBookingNotification } from '../utils/notifications';
 import { formatCurrency } from '../utils/formatCurrency';
+import { formatBookingDateRange } from '../utils/formatDate';
 import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PaymentGateway'>;
@@ -50,6 +51,8 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
     bookingId,
     bookingCode,
     hotelName,
+    bookingType,
+    durationHours,
     totalPrice,
     provider,
     providerLabel,
@@ -153,11 +156,19 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
       });
 
       const resolvedHotelName = confirmed.hotelName || hotelName;
+      const formattedRange = formatBookingDateRange(
+        confirmed.checkIn,
+        confirmed.checkOut,
+        confirmed.bookingType,
+      );
       void sendLocalBookingNotification({
         bookingCode: confirmed.bookingCode || bookingCode,
         hotelName: resolvedHotelName,
-        checkIn: confirmed.checkIn,
-        checkOut: confirmed.checkOut,
+        checkIn: confirmed.bookingType === 'HOURLY' ? formattedRange : confirmed.checkIn,
+        checkOut:
+          confirmed.bookingType === 'HOURLY'
+            ? `${confirmed.durationHours ?? durationHours ?? 1} giờ`
+            : confirmed.checkOut,
       });
       void fetchBookings();
       void fetchNotifications();
@@ -166,6 +177,8 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
         bookingId: confirmed.id,
         bookingCode: confirmed.bookingCode || bookingCode,
         hotelName: resolvedHotelName,
+        bookingType: confirmed.bookingType ?? bookingType,
+        durationHours: confirmed.durationHours ?? durationHours,
         checkIn: confirmed.checkIn,
         checkOut: confirmed.checkOut,
         totalPrice: confirmed.totalPrice,
@@ -293,6 +306,12 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
                 {hotelName}
               </Text>
             </View>
+            {bookingType === 'HOURLY' ? (
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Loại đặt phòng</Text>
+                <Text style={styles.infoValue}>Theo giờ ({durationHours ?? 1} giờ)</Text>
+              </View>
+            ) : null}
             <View style={styles.infoRowLast}>
               <Text style={styles.infoLabel}>Transaction Ref</Text>
               <Text style={styles.infoValue} numberOfLines={1}>

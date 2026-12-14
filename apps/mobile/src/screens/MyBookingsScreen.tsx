@@ -20,7 +20,11 @@ import { Loading } from '../components/Loading';
 import { ReviewModal } from '../components/ReviewModal';
 import { useBookingStore } from '../store/bookingStore';
 import { formatCurrency } from '../utils/formatCurrency';
-import { formatShortDate } from '../utils/formatDate';
+import {
+  formatBookingDateRange,
+  formatDateTimeShort,
+  formatShortDate,
+} from '../utils/formatDate';
 import { BORDER_RADIUS, COLORS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/theme';
 
 type BookingFilterTab = 'ALL' | 'UPCOMING' | 'COMPLETED' | 'CANCELLED';
@@ -212,9 +216,19 @@ export function MyBookingsScreen() {
                 )}
 
                 <View style={styles.cardBody}>
-                  <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-                    <Ionicons name={badge.icon} size={12} color={badge.text} />
-                    <Text style={[styles.badgeText, { color: badge.text }]}>{badge.label}</Text>
+                  <View style={styles.badgesRow}>
+                    <View style={[styles.badge, { backgroundColor: badge.bg }]}>
+                      <Ionicons name={badge.icon} size={12} color={badge.text} />
+                      <Text style={[styles.badgeText, { color: badge.text }]}>{badge.label}</Text>
+                    </View>
+                    {item.bookingType === 'HOURLY' ? (
+                      <View style={styles.hourlyBadge}>
+                        <Ionicons name="time-outline" size={11} color={COLORS.primary} />
+                        <Text style={styles.hourlyBadgeText}>
+                          Theo giờ ({item.durationHours ?? 1} giờ)
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
 
                   <Text style={styles.hotelName} numberOfLines={2}>
@@ -222,7 +236,7 @@ export function MyBookingsScreen() {
                   </Text>
 
                   <Text style={styles.metaText} numberOfLines={1}>
-                    {formatShortDate(item.checkIn)} – {formatShortDate(item.checkOut)} •{' '}
+                    {formatBookingDateRange(item.checkIn, item.checkOut, item.bookingType)} •{' '}
                     {item.guests} guests
                   </Text>
 
@@ -286,14 +300,31 @@ export function MyBookingsScreen() {
                   <Text style={styles.detailLabel}>Room Type</Text>
                   <Text style={styles.detailValue}>{selectedBooking.roomType || '—'}</Text>
                 </View>
+                {selectedBooking.bookingType === 'HOURLY' ? (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Loại đặt phòng</Text>
+                    <View style={styles.hourlyBadge}>
+                      <Ionicons name="time-outline" size={11} color={COLORS.primary} />
+                      <Text style={styles.hourlyBadgeText}>
+                        Theo giờ ({selectedBooking.durationHours ?? 1} giờ)
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Check-in</Text>
-                  <Text style={styles.detailValue}>{formatShortDate(selectedBooking.checkIn)}</Text>
+                  <Text style={styles.detailValue}>
+                    {selectedBooking.bookingType === 'HOURLY'
+                      ? formatDateTimeShort(selectedBooking.checkIn)
+                      : formatShortDate(selectedBooking.checkIn)}
+                  </Text>
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Check-out</Text>
                   <Text style={styles.detailValue}>
-                    {formatShortDate(selectedBooking.checkOut)}
+                    {selectedBooking.bookingType === 'HOURLY'
+                      ? formatDateTimeShort(selectedBooking.checkOut)
+                      : formatShortDate(selectedBooking.checkOut)}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
@@ -408,6 +439,13 @@ const styles = StyleSheet.create({
     marginLeft: SPACING.md,
     justifyContent: 'space-between',
   },
+  badgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
   badge: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
@@ -416,11 +454,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: BORDER_RADIUS.full,
-    marginBottom: 4,
   },
   badgeText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  hourlyBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.secondary,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BORDER_RADIUS.full,
+  },
+  hourlyBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.primary,
   },
   hotelName: {
     ...TYPOGRAPHY.h3,

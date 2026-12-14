@@ -430,6 +430,8 @@ function mapAdminHotel(
     hotelId: r.hotelId,
     roomType: r.roomType,
     price: Number(r.price),
+    supportsHourly: r.supportsHourly,
+    hourlyPrice: r.hourlyPrice !== null ? Number(r.hourlyPrice) : null,
     capacity: r.capacity,
     quantity: r.quantity,
     images: r.images.map((img) => ({
@@ -583,6 +585,8 @@ export async function createAdminRoom(hotelId: number, input: AdminRoomRequest):
     hotelId: created.hotelId,
     roomType: created.roomType,
     price: Number(created.price),
+    supportsHourly: created.supportsHourly,
+    hourlyPrice: created.hourlyPrice !== null ? Number(created.hourlyPrice) : null,
     capacity: created.capacity,
     quantity: created.quantity,
     images: created.images.map((img) => ({
@@ -636,6 +640,8 @@ export async function updateAdminRoom(roomId: number, input: AdminRoomRequest): 
     hotelId: updated.hotelId,
     roomType: updated.roomType,
     price: Number(updated.price),
+    supportsHourly: updated.supportsHourly,
+    hourlyPrice: updated.hourlyPrice !== null ? Number(updated.hourlyPrice) : null,
     capacity: updated.capacity,
     quantity: updated.quantity,
     images: updated.images.map((img) => ({

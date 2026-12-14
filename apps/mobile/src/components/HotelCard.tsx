@@ -56,6 +56,15 @@ export function HotelCard({
           </Text>
         </View>
 
+        {hotel.supportsHourly && hotel.minHourlyPrice ? (
+          <View style={styles.hourlyBadge}>
+            <Ionicons name="time-outline" size={12} color={COLORS.primary} />
+            <Text style={styles.hourlyBadgeText} numberOfLines={1}>
+              Từ {formatCurrency(hotel.minHourlyPrice)}/giờ
+            </Text>
+          </View>
+        ) : null}
+
         <View style={styles.bottomRow}>
           {displayPrice !== undefined ? (
             <Text style={styles.price}>
@@ -124,6 +133,22 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.caption,
     color: COLORS.textSecondary,
     flex: 1,
+  },
+  hourlyBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.secondary,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BORDER_RADIUS.full,
+    marginTop: 5,
+  },
+  hourlyBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.primary,
   },
   bottomRow: {
     flexDirection: 'row',

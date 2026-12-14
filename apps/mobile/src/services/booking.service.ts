@@ -1,4 +1,9 @@
-import { ApiResponse, BookingResponse, CreateBookingRequest } from '@hotel-booking/shared';
+import {
+  ApiResponse,
+  BookedSlot,
+  BookingResponse,
+  CreateBookingRequest,
+} from '@hotel-booking/shared';
 import { apiClient } from './api';
 
 export const bookingService = {
@@ -6,6 +11,14 @@ export const bookingService = {
     const res = await apiClient.get<ApiResponse<BookingResponse[]>>('/bookings/me', {
       params: status ? { status } : undefined,
     });
+    return res.data.data ?? [];
+  },
+
+  async getRoomBookedSlots(roomId: number, date: string): Promise<BookedSlot[]> {
+    const res = await apiClient.get<ApiResponse<BookedSlot[]>>(
+      `/rooms/${roomId}/booked-slots`,
+      { params: { date } },
+    );
     return res.data.data ?? [];
   },
 
