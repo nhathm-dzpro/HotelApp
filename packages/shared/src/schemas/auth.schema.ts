@@ -27,6 +27,28 @@ export const updateProfileSchema = z.object({
     .or(z.literal('')),
 });
 
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Vui lòng nhập mật khẩu hiện tại'),
+    newPassword: z.string().min(6, 'Mật khẩu mới phải có ít nhất 6 ký tự').max(100),
+    confirmPassword: z.string().min(1, 'Vui lòng xác nhận mật khẩu mới'),
+  })
+  .refine((data) => data.newPassword !== data.currentPassword, {
+    message: 'Mật khẩu mới phải khác mật khẩu hiện tại',
+    path: ['newPassword'],
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: 'Xác nhận mật khẩu mới không khớp',
+    path: ['confirmPassword'],
+  });
+
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1, 'Vui lòng nhập mật khẩu hiện tại để xác nhận'),
+  reason: z.string().trim().max(300).optional(),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateProfileRequest = z.infer<typeof updateProfileSchema>;
+export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;
+export type DeleteAccountRequest = z.infer<typeof deleteAccountSchema>;

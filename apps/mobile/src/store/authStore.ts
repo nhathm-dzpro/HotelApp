@@ -2,6 +2,8 @@ import axios from 'axios';
 import { create } from 'zustand';
 import {
   ApiResponse,
+  ChangePasswordRequest,
+  DeleteAccountRequest,
   LoginInput,
   RegisterInput,
   UpdateProfileRequest,
@@ -33,6 +35,8 @@ interface AuthState {
   hydrate: () => Promise<void>;
   fetchProfile: () => Promise<User | null>;
   updateProfile: (input: UpdateProfileRequest) => Promise<User>;
+  changePassword: (input: ChangePasswordRequest) => Promise<void>;
+  deleteAccount: (input: DeleteAccountRequest) => Promise<void>;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
@@ -89,6 +93,35 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (error) {
       set({ isUpdatingProfile: false });
       throw new Error(extractErrorMessage(error, 'Cập nhật hồ sơ thất bại'));
+    }
+  },
+
+  changePassword: async (input) => {
+    set({ isUpdatingProfile: true });
+    try {
+      await authService.changePassword(input);
+      set({ isUpdatingProfile: false });
+    } catch (error) {
+      set({ isUpdatingProfile: false });
+      throw new Error(extractErrorMessage(error, 'Đổi mật khẩu thất bại'));
+    }
+  },
+
+  deleteAccount: async (input) => {
+    set({ isUpdatingProfile: true });
+    try {
+      await authService.deleteAccount(input);
+      await storage.removeItem(CONFIG.STORAGE_KEYS.ACCESS_TOKEN);
+      await storage.removeItem(CONFIG.STORAGE_KEYS.USER_DATA);
+      set({
+        user: null,
+        accessToken: null,
+        isAuthenticated: false,
+        isUpdatingProfile: false,
+      });
+    } catch (error) {
+      set({ isUpdatingProfile: false });
+      throw new Error(extractErrorMessage(error, 'Xóa tài khoản thất bại'));
     }
   },
 

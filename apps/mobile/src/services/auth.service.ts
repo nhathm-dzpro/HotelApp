@@ -1,6 +1,8 @@
 import {
   ApiResponse,
   AuthResponse,
+  ChangePasswordRequest,
+  DeleteAccountRequest,
   LoginInput,
   RegisterInput,
   UpdateProfileRequest,
@@ -27,5 +29,13 @@ export const authService = {
   async updateProfile(payload: UpdateProfileRequest): Promise<User> {
     const res = await apiClient.patch<ApiResponse<User>>('/users/me', payload);
     return res.data.data!;
+  },
+
+  async changePassword(payload: ChangePasswordRequest): Promise<void> {
+    await apiClient.patch('/users/change-password', payload);
+  },
+
+  async deleteAccount(payload: DeleteAccountRequest): Promise<void> {
+    await apiClient.delete('/users/me', { data: payload });
   },
 };

@@ -32,8 +32,10 @@ interface MenuItemConfig {
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
-  isDanger?: boolean;
+  dangerColor?: string;
 }
+
+const DANGER_ZONE_RED = '#DC2626';
 
 function getInitials(name?: string): string {
   if (!name) return 'U';
@@ -89,10 +91,6 @@ export function ProfileScreen() {
     }
   };
 
-  const handleComingSoon = (title: string) => {
-    Alert.alert(title, 'Tính năng đang được phát triển trong giai đoạn tiếp theo.');
-  };
-
   const handleLogout = () => {
     Alert.alert('Đăng xuất', 'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản?', [
       { text: 'Hủy', style: 'cancel' },
@@ -106,7 +104,7 @@ export function ProfileScreen() {
     ]);
   };
 
-  const menuItems: MenuItemConfig[] = [
+  const activityMenu: MenuItemConfig[] = [
     {
       key: 'bookings',
       label: 'My Bookings',
@@ -126,39 +124,86 @@ export function ProfileScreen() {
       onPress: () => navigation.navigate('PaymentMethods'),
     },
     {
-      key: 'password',
-      label: 'Change Password',
-      icon: 'lock-closed-outline',
-      onPress: () => handleComingSoon('Change Password'),
-    },
-    {
       key: 'notifications',
       label: 'Notifications',
       icon: 'notifications-outline',
       onPress: () => navigation.navigate('Notifications'),
     },
+  ];
+
+  const securityMenu: MenuItemConfig[] = [
+    {
+      key: 'password',
+      label: 'Change Password',
+      icon: 'lock-closed-outline',
+      onPress: () => navigation.navigate('ChangePassword'),
+    },
+    {
+      key: 'delete-account',
+      label: 'Delete Account',
+      icon: 'trash-outline',
+      onPress: () => navigation.navigate('DeleteAccount'),
+      dangerColor: DANGER_ZONE_RED,
+    },
+  ];
+
+  const supportMenu: MenuItemConfig[] = [
     {
       key: 'help',
       label: 'Help & Support',
       icon: 'help-circle-outline',
-      onPress: () => handleComingSoon('Help & Support'),
+      onPress: () => navigation.navigate('HelpSupport'),
+    },
+    {
+      key: 'terms',
+      label: 'Terms & Policies',
+      icon: 'document-text-outline',
+      onPress: () => navigation.navigate('TermsPolicies'),
     },
     {
       key: 'logout',
       label: 'Log Out',
       icon: 'log-out-outline',
       onPress: handleLogout,
-      isDanger: true,
+      dangerColor: COLORS.error,
     },
   ];
 
+  const renderMenuGroup = (title: string, items: MenuItemConfig[]) => (
+    <View style={styles.sectionGroup}>
+      <Text style={styles.groupTitle}>{title}</Text>
+      <View style={styles.menuCard}>
+        {items.map((item, index) => {
+          const isLast = index === items.length - 1;
+          const tintColor = item.dangerColor ?? COLORS.text;
+          const iconColor = item.dangerColor ?? COLORS.textSecondary;
+
+          return (
+            <TouchableOpacity
+              key={item.key}
+              activeOpacity={0.7}
+              style={[styles.menuRow, !isLast && styles.menuRowBorder]}
+              onPress={item.onPress}
+            >
+              <View style={styles.menuLeft}>
+                <Ionicons name={item.icon} size={20} color={iconColor} />
+                <Text style={[styles.menuLabel, { color: tintColor }]}>{item.label}</Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={item.dangerColor ?? COLORS.placeholder}
+              />
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+
   return (
     <ScreenWrapper>
-      <Header
-        title="Profile"
-        rightIcon="settings-outline"
-        onRightPress={() => handleComingSoon('Settings')}
-      />
+      <Header title="Profile" />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         <View style={styles.profileHeader}>
@@ -179,32 +224,9 @@ export function ProfileScreen() {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.menuCard}>
-          {menuItems.map((item, index) => {
-            const isLast = index === menuItems.length - 1;
-            const tintColor = item.isDanger ? COLORS.error : COLORS.text;
-            const iconColor = item.isDanger ? COLORS.error : COLORS.textSecondary;
-
-            return (
-              <TouchableOpacity
-                key={item.key}
-                activeOpacity={0.7}
-                style={[styles.menuRow, !isLast && styles.menuRowBorder]}
-                onPress={item.onPress}
-              >
-                <View style={styles.menuLeft}>
-                  <Ionicons name={item.icon} size={20} color={iconColor} />
-                  <Text style={[styles.menuLabel, { color: tintColor }]}>{item.label}</Text>
-                </View>
-                <Ionicons
-                  name="chevron-forward"
-                  size={18}
-                  color={item.isDanger ? COLORS.error : COLORS.placeholder}
-                />
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        {renderMenuGroup('Hoạt động & Ví', activityMenu)}
+        {renderMenuGroup('Bảo mật tài khoản', securityMenu)}
+        {renderMenuGroup('Hỗ trợ & Pháp lý', supportMenu)}
       </ScrollView>
 
       {/* Edit Profile Bottom-Sheet Modal */}
@@ -270,11 +292,11 @@ const styles = StyleSheet.create({
   },
   profileHeader: {
     alignItems: 'center',
-    paddingVertical: SPACING.lg,
+    paddingVertical: SPACING.md,
   },
   avatar: {
-    width: 86,
-    height: 86,
+    width: 84,
+    height: 84,
     borderRadius: BORDER_RADIUS.full,
     backgroundColor: COLORS.secondary,
     borderWidth: 2,
@@ -315,8 +337,17 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     fontWeight: '600',
   },
+  sectionGroup: {
+    marginTop: SPACING.lg,
+  },
+  groupTitle: {
+    ...TYPOGRAPHY.caption,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.sm,
+    marginLeft: 4,
+  },
   menuCard: {
-    marginTop: SPACING.md,
     backgroundColor: COLORS.card,
     borderRadius: BORDER_RADIUS.lg,
     borderWidth: 1,

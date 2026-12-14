@@ -44,4 +44,8 @@ export type RootStackParamList = {
   Notifications: undefined;
   PaymentMethods: undefined;
   AddPaymentMethod: undefined;
+  ChangePassword: undefined;
+  DeleteAccount: undefined;
+  HelpSupport: undefined;
+  TermsPolicies: undefined;
 };

@@ -25,3 +25,31 @@ export async function updateProfile(
     next(err);
   }
 }
+
+export async function changePassword(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = req.user!.userId;
+    const result = await authService.changePassword(userId, req.body);
+    sendSuccess(res, result, 'Đổi mật khẩu thành công');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteAccount(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = req.user!.userId;
+    const result = await authService.deleteAccount(userId, req.body);
+    sendSuccess(res, result, 'Tài khoản của bạn đã được xóa thành công');
+  } catch (err) {
+    next(err);
+  }
+}

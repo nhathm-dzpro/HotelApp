@@ -12,6 +12,8 @@ export function useAuth() {
   const hydrate = useAuthStore((s) => s.hydrate);
   const fetchProfile = useAuthStore((s) => s.fetchProfile);
   const updateProfile = useAuthStore((s) => s.updateProfile);
+  const changePassword = useAuthStore((s) => s.changePassword);
+  const deleteAccount = useAuthStore((s) => s.deleteAccount);
 
   return {
     user,
@@ -25,5 +27,7 @@ export function useAuth() {
     hydrate,
     fetchProfile,
     updateProfile,
+    changePassword,
+    deleteAccount,
   };
 }

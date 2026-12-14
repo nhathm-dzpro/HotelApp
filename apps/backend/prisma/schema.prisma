@@ -46,6 +46,7 @@ model User {
   password       String          @db.VarChar(255)
   phone          String?         @db.VarChar(20)
   role           Role            @default(customer)
+  deletedAt      DateTime?       @map("deleted_at")
   createdAt      DateTime        @default(now()) @map("created_at")
 
   bookings       Booking[]

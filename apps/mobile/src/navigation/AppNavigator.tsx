@@ -12,6 +12,10 @@ import { FavoritesScreen } from '../screens/FavoritesScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { PaymentMethodsScreen } from '../screens/PaymentMethodsScreen';
 import { AddPaymentMethodScreen } from '../screens/AddPaymentMethodScreen';
+import { ChangePasswordScreen } from '../screens/ChangePasswordScreen';
+import { DeleteAccountScreen } from '../screens/DeleteAccountScreen';
+import { HelpSupportScreen } from '../screens/HelpSupportScreen';
+import { TermsPoliciesScreen } from '../screens/TermsPoliciesScreen';
 import { Loading } from '../components/Loading';
 import { useAuth } from '../hooks/useAuth';
 
@@ -41,6 +45,10 @@ export function AppNavigator() {
           <Stack.Screen name="Notifications" component={NotificationsScreen} />
           <Stack.Screen name="PaymentMethods" component={PaymentMethodsScreen} />
           <Stack.Screen name="AddPaymentMethod" component={AddPaymentMethodScreen} />
+          <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
+          <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
+          <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
+          <Stack.Screen name="TermsPolicies" component={TermsPoliciesScreen} />
         </Stack.Navigator>
       ) : (
         <AuthNavigator />
