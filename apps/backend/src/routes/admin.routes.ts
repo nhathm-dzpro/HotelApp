@@ -3,6 +3,7 @@ import * as adminController from '../controllers/admin.controller';
 import { authMiddleware } from '../middlewares/auth.middleware';
 import { requireAdmin } from '../middlewares/admin.middleware';
 import {
+  validateAdminCreateUser,
   validateAdminHotel,
   validateAdminPaymentConfig,
   validateAdminRoom,
@@ -50,7 +51,9 @@ router.delete('/rooms/:roomId', adminController.deleteRoom);
 
 // Users
 router.get('/users', adminController.getUsers);
+router.post('/users', validateAdminCreateUser, adminController.createUser);
 router.patch('/users/:id', validateAdminUpdateUser, adminController.updateUser);
+router.delete('/users/:id', adminController.deleteUser);
 
 // Reviews
 router.get('/reviews', adminController.getReviews);

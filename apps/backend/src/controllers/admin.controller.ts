@@ -190,6 +190,15 @@ export async function getUsers(req: Request, res: Response, next: NextFunction):
   }
 }
 
+export async function createUser(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const data = await adminService.createAdminUser(req.body);
+    sendSuccess(res, data, 'Thêm người dùng thành công', 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function updateUser(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const data = await adminService.updateAdminUser(
@@ -198,6 +207,15 @@ export async function updateUser(req: Request, res: Response, next: NextFunction
       req.body,
     );
     sendSuccess(res, data, 'Cập nhật người dùng thành công');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteUser(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const data = await adminService.deleteAdminUser(req.user!.userId, Number(req.params.id));
+    sendSuccess(res, data, 'Xóa người dùng thành công');
   } catch (err) {
     next(err);
   }

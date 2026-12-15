@@ -1,6 +1,7 @@
 import axios from 'axios';
 import {
   AdminBookingItem,
+  AdminCreateUserRequest,
   AdminDashboardResponse,
   AdminHotelItem,
   AdminHotelRequest,
@@ -144,12 +145,21 @@ export const adminService = {
     return res.data.data ?? [];
   },
 
+  async createUser(payload: AdminCreateUserRequest): Promise<AdminUserItem> {
+    const res = await apiClient.post<ApiResponse<AdminUserItem>>('/admin/users', payload);
+    return res.data.data!;
+  },
+
   async updateUser(userId: number, payload: AdminUpdateUserRequest): Promise<AdminUserItem> {
     const res = await apiClient.patch<ApiResponse<AdminUserItem>>(
       `/admin/users/${userId}`,
       payload,
     );
     return res.data.data!;
+  },
+
+  async deleteUser(userId: number): Promise<void> {
+    await apiClient.delete(`/admin/users/${userId}`);
   },
 
   // Reviews

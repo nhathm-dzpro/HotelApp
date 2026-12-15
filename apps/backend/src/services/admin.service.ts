@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import {
   AdminBookingItem,
+  AdminCreateUserRequest,
   AdminDashboardResponse,
   AdminHotelItem,
   AdminHotelRequest,
@@ -26,6 +27,7 @@ import {
 } from '@hotel-booking/shared';
 import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/error.middleware';
+import { hashPassword } from '../utils/password';
 import { formatBookingCode } from './booking.service';
 import { normalizeAccountNameAscii, resolveActivePaymentConfig } from './payment.service';
 
@@ -710,6 +712,46 @@ export async function listAdminUsers(params: {
   }));
 }
 
+export async function createAdminUser(input: AdminCreateUserRequest): Promise<AdminUserItem> {
+  const fullName = (input.fullName ?? input.name ?? '').trim();
+  if (fullName.length < 2) {
+    throw new AppError('Họ tên phải có ít nhất 2 ký tự', 400);
+  }
+
+  const email = input.email.trim().toLowerCase();
+  const existing = await prisma.user.findUnique({
+    where: { email },
+    select: { id: true },
+  });
+  if (existing) {
+    throw new AppError('Email này đã được sử dụng bởi tài khoản khác', 409);
+  }
+
+  const hashedPassword = await hashPassword(input.password);
+  const created = await prisma.user.create({
+    data: {
+      fullName,
+      email,
+      password: hashedPassword,
+      phone: input.phone?.trim() ? input.phone.trim() : null,
+      role: input.role as Role,
+    },
+    include: {
+      _count: { select: { bookings: true } },
+    },
+  });
+
+  return {
+    id: created.id,
+    fullName: created.fullName,
+    email: created.email,
+    phone: created.phone,
+    role: created.role,
+    bookingsCount: created._count.bookings,
+    createdAt: created.createdAt.toISOString(),
+  };
+}
+
 export async function updateAdminUser(
   currentAdminId: number,
   targetUserId: number,
@@ -747,6 +789,55 @@ export async function updateAdminUser(
     bookingsCount: updated._count.bookings,
     createdAt: updated.createdAt.toISOString(),
   };
+}
+
+export async function deleteAdminUser(
+  currentAdminId: number,
+  targetUserId: number,
+): Promise<{ deletedId: number }> {
+  const id = parsePositiveId(targetUserId, 'ID người dùng');
+
+  if (currentAdminId === id) {
+    throw new AppError('Không thể tự xóa tài khoản đang đăng nhập', 400);
+  }
+
+  const existing = await prisma.user.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      _count: {
+        select: {
+          bookings: true,
+          reviews: true,
+        },
+      },
+    },
+  });
+
+  if (!existing) {
+    throw new AppError('Không tìm thấy người dùng', 404);
+  }
+
+  if (existing._count.bookings > 0 || existing._count.reviews > 0) {
+    throw new AppError(
+      'Không thể xóa người dùng đã có đơn đặt phòng hoặc đánh giá',
+      400,
+    );
+  }
+
+  try {
+    await prisma.user.delete({ where: { id } });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
+      throw new AppError(
+        'Không thể xóa người dùng đã có dữ liệu liên quan (đơn đặt phòng, đánh giá...)',
+        400,
+      );
+    }
+    throw err;
+  }
+
+  return { deletedId: id };
 }
 
 // ==================== 4. REVIEWS MANAGEMENT ====================

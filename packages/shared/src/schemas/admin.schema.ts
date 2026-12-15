@@ -33,6 +33,28 @@ export const adminRoomSchema = z.object({
     .or(z.literal('')),
 });
 
+export const adminCreateUserSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự').max(100).optional(),
+    name: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự').max(100).optional(),
+    email: z.string().trim().email('Email không hợp lệ').toLowerCase(),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^[0-9+\-\s]{9,15}$/, 'Số điện thoại không hợp lệ')
+      .optional()
+      .or(z.literal('')),
+    password: z.string().min(6, 'Mật khẩu phải có ít nhất 6 ký tự').max(100),
+    role: z.preprocess(
+      (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v),
+      z.enum(['customer', 'admin']),
+    ),
+  })
+  .refine((data) => Boolean((data.fullName ?? data.name)?.trim()), {
+    message: 'Vui lòng nhập họ tên',
+    path: ['fullName'],
+  });
+
 export const adminUpdateUserSchema = z.object({
   fullName: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự').max(100),
   phone: z
@@ -56,5 +78,6 @@ export const adminPaymentConfigSchema = z.object({
 export type AdminUpdateBookingStatusRequest = z.infer<typeof adminUpdateBookingStatusSchema>;
 export type AdminHotelRequest = z.infer<typeof adminHotelSchema>;
 export type AdminRoomRequest = z.infer<typeof adminRoomSchema>;
+export type AdminCreateUserRequest = z.infer<typeof adminCreateUserSchema>;
 export type AdminUpdateUserRequest = z.infer<typeof adminUpdateUserSchema>;
 export type AdminPaymentConfigRequest = z.infer<typeof adminPaymentConfigSchema>;
