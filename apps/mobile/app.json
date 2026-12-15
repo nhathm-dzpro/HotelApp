@@ -5,26 +5,39 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "splash": {
-      "resizeMode": "contain",
-      "backgroundColor": "#13293D"
-    },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.hotelbooking.app"
+      "bundleIdentifier": "com.hotelapp.mobile"
     },
     "android": {
+      "package": "com.hotelapp.mobile",
+      "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#13293D"
+        "backgroundColor": "#123D7A"
       },
-      "package": "com.hotelbooking.app"
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "bundler": "metro"
     },
     "plugins": [
       "expo-secure-store",
-      "@react-native-community/datetimepicker"
-    ]
+      "@react-native-community/datetimepicker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ứng dụng cần quyền truy cập thư viện ảnh để tải ảnh CCCD xác thực tài khoản.",
+          "cameraPermission": "Ứng dụng cần quyền sử dụng camera để chụp ảnh CCCD xác thực tài khoản."
+        }
+      ],
+      "expo-notifications"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "6626c0af-287e-4123-8a55-c7c83b2fbc9e"
+      }
+    }
   }
 }

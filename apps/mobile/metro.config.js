@@ -15,7 +15,4 @@ config.resolver.nodeModulesPaths = [
   path.resolve(monorepoRoot, 'node_modules'),
 ];
 
-// Force Metro to resolve packages/shared cleanly
-config.resolver.disableHierarchicalLookup = true;
-
 module.exports = config;

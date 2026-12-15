@@ -8,17 +8,18 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "eas-build-post-install": "npm run build:shared --prefix ../.."
   },
   "dependencies": {
-    "@expo/vector-icons": "^14.0.2",
+    "@expo/vector-icons": "^15.0.2",
     "@hotel-booking/shared": "1.0.0",
     "@react-native-community/datetimepicker": "9.2.1",
     "@react-navigation/bottom-tabs": "^6.6.1",
     "@react-navigation/native": "^6.1.18",
     "@react-navigation/native-stack": "^6.11.0",
     "axios": "^1.7.7",
-    "expo": "^58.0.0",
+    "expo": "~58.1.3",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-image-picker": "~58.0.10",
