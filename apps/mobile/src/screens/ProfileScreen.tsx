@@ -212,6 +212,12 @@ export function ProfileScreen() {
           </View>
 
           <Text style={styles.userName}>{user?.fullName || 'Guest User'}</Text>
+          {user?.kycStatus === 'VERIFIED' ? (
+            <View style={styles.kycVerifiedBadge}>
+              <Ionicons name="shield-checkmark" size={14} color={COLORS.success} />
+              <Text style={styles.kycVerifiedText}>Đã xác thực eKYC (18+)</Text>
+            </View>
+          ) : null}
           <Text style={styles.userEmail}>{user?.email || '—'}</Text>
           {user?.phone ? <Text style={styles.userPhone}>{user.phone}</Text> : null}
 
@@ -314,6 +320,22 @@ const styles = StyleSheet.create({
   userName: {
     ...TYPOGRAPHY.h2,
     color: COLORS.text,
+  },
+  kycVerifiedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#E8F7EF',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 4,
+    borderRadius: BORDER_RADIUS.full,
+    marginTop: 6,
+    marginBottom: 2,
+  },
+  kycVerifiedText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.success,
   },
   userEmail: {
     ...TYPOGRAPHY.bodySmall,

@@ -10,6 +10,30 @@ export const registerSchema = z.object({
     .regex(/^[0-9+\-\s]{9,15}$/, 'Số điện thoại không hợp lệ')
     .optional()
     .or(z.literal('')),
+  dateOfBirth: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày sinh không hợp lệ (định dạng YYYY-MM-DD)'),
+  cccdNumber: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{12}$/, 'Số CCCD phải gồm đúng 12 chữ số')
+    .optional()
+    .or(z.literal('')),
+  cccdFrontUrl: z
+    .string()
+    .trim()
+    .min(5, 'Vui lòng tải lên ảnh CCCD mặt trước'),
+  cccdBackUrl: z
+    .string()
+    .trim()
+    .min(5, 'Vui lòng tải lên ảnh CCCD mặt sau'),
+});
+
+export const uploadKycSchema = z.object({
+  side: z.enum(['front', 'back']),
+  imageBase64: z.string().min(20, 'Dữ liệu ảnh CCCD không hợp lệ'),
+  mimeType: z.string().optional(),
 });
 
 export const loginSchema = z.object({
@@ -48,6 +72,7 @@ export const deleteAccountSchema = z.object({
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
+export type UploadKycInput = z.infer<typeof uploadKycSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateProfileRequest = z.infer<typeof updateProfileSchema>;
 export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;

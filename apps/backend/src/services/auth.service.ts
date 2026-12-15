@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import fs from 'fs/promises';
+import path from 'path';
 import { BookingStatus as PrismaBookingStatus, Role, User as PrismaUser } from '@prisma/client';
 import {
   AuthResponse,
@@ -7,6 +9,8 @@ import {
   LoginInput,
   RegisterInput,
   UpdateProfileRequest,
+  UploadKycInput,
+  UploadKycResponse,
   User,
 } from '@hotel-booking/shared';
 import { prisma } from '../config/prisma';
@@ -21,11 +25,91 @@ function mapUser(record: PrismaUser): User {
     email: record.email,
     phone: record.phone,
     role: record.role,
+    dateOfBirth: record.dateOfBirth ? record.dateOfBirth.toISOString().slice(0, 10) : null,
+    cccdNumber: record.cccdNumber ?? null,
+    kycStatus: record.kycStatus === 'VERIFIED' ? 'VERIFIED' : 'UNVERIFIED',
+    kycVerifiedAt: record.kycVerifiedAt ? record.kycVerifiedAt.toISOString() : null,
     createdAt: record.createdAt.toISOString(),
   };
 }
 
+function parseAndCalculateExactAge(dobIso: string): { date: Date; age: number } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dobIso);
+  if (!match) {
+    throw new AppError('Ngày sinh không hợp lệ (định dạng YYYY-MM-DD)', 400);
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    throw new AppError('Ngày sinh không tồn tại trên lịch', 400);
+  }
+
+  const now = new Date();
+  let age = now.getFullYear() - year;
+  const currentMonth = now.getMonth() + 1;
+  const currentDay = now.getDate();
+  if (currentMonth < month || (currentMonth === month && currentDay < day)) {
+    age -= 1;
+  }
+
+  if (age < 0 || age > 130) {
+    throw new AppError('Ngày sinh không hợp lệ', 400);
+  }
+
+  return { date: parsed, age };
+}
+
+export async function saveKycImage(input: UploadKycInput): Promise<UploadKycResponse> {
+  let rawBase64 = input.imageBase64.trim();
+  let detectedMime = input.mimeType ?? 'image/jpeg';
+
+  const dataUriMatch = /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/.exec(rawBase64);
+  if (dataUriMatch) {
+    detectedMime = dataUriMatch[1];
+    rawBase64 = dataUriMatch[2];
+  }
+
+  const buffer = Buffer.from(rawBase64, 'base64');
+  if (buffer.length < 32) {
+    throw new AppError('Dữ liệu ảnh CCCD không hợp lệ', 400);
+  }
+  if (buffer.length > 10 * 1024 * 1024) {
+    throw new AppError('Dung lượng ảnh CCCD tối đa 10MB', 400);
+  }
+
+  const ext =
+    detectedMime.includes('png') ? 'png' : detectedMime.includes('webp') ? 'webp' : 'jpg';
+  const kycDir = path.resolve(process.cwd(), 'uploads', 'kyc');
+  await fs.mkdir(kycDir, { recursive: true });
+
+  const fileName = `kyc_${input.side}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  await fs.writeFile(path.join(kycDir, fileName), buffer);
+
+  return {
+    url: `/uploads/kyc/${fileName}`,
+    side: input.side,
+  };
+}
+
 export async function registerUser(input: RegisterInput): Promise<AuthResponse> {
+  const { date: dobDate, age } = parseAndCalculateExactAge(input.dateOfBirth);
+  if (age < 18) {
+    throw new AppError('Bạn phải đủ 18 tuổi trở lên để đăng ký tài khoản', 400);
+  }
+
+  const frontUrl = input.cccdFrontUrl?.trim();
+  const backUrl = input.cccdBackUrl?.trim();
+  if (!frontUrl || !backUrl) {
+    throw new AppError('Vui lòng tải lên đầy đủ ảnh CCCD mặt trước và mặt sau', 400);
+  }
+
   const existing = await prisma.user.findUnique({
     where: { email: input.email },
     select: { id: true },
@@ -35,6 +119,7 @@ export async function registerUser(input: RegisterInput): Promise<AuthResponse> 
   }
 
   const hashedPassword = await hashPassword(input.password);
+  const now = new Date();
   const created = await prisma.user.create({
     data: {
       fullName: input.fullName,
@@ -42,6 +127,12 @@ export async function registerUser(input: RegisterInput): Promise<AuthResponse> 
       password: hashedPassword,
       phone: input.phone || null,
       role: Role.customer,
+      dateOfBirth: dobDate,
+      cccdNumber: input.cccdNumber?.trim() || null,
+      cccdFrontUrl: frontUrl,
+      cccdBackUrl: backUrl,
+      kycStatus: 'VERIFIED',
+      kycVerifiedAt: now,
     },
   });
 

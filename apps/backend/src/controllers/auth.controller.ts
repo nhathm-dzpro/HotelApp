@@ -5,7 +5,16 @@ import { sendSuccess } from '../utils/apiResponse';
 export async function register(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const result = await authService.registerUser(req.body);
-    sendSuccess(res, result, 'Đăng ký tài khoản thành công', 201);
+    sendSuccess(res, result, 'Đăng ký & xác thực eKYC thành công', 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function uploadKyc(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const result = await authService.saveKycImage(req.body);
+    sendSuccess(res, result, 'Tải ảnh CCCD thành công', 201);
   } catch (err) {
     next(err);
   }
