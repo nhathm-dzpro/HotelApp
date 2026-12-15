@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   KeyboardAvoidingView,
@@ -429,16 +428,18 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
               </Text>
             </View>
 
-            <View style={[styles.timerPill, secondsLeft < 180 && styles.timerPillUrgent]}>
-              <Ionicons
-                name="time-outline"
-                size={15}
-                color={secondsLeft < 180 ? COLORS.error : COLORS.primary}
-              />
-              <Text style={[styles.timerText, secondsLeft < 180 && styles.timerTextUrgent]}>
-                {formatCountdown(secondsLeft)}
-              </Text>
-            </View>
+            {isLinkedAccount ? (
+              <View style={[styles.timerPill, secondsLeft < 180 && styles.timerPillUrgent]}>
+                <Ionicons
+                  name="time-outline"
+                  size={15}
+                  color={secondsLeft < 180 ? COLORS.error : COLORS.primary}
+                />
+                <Text style={[styles.timerText, secondsLeft < 180 && styles.timerTextUrgent]}>
+                  {formatCountdown(secondsLeft)}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           {isLinkedAccount ? (
@@ -585,7 +586,7 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
               disabled={cancelling || secondsLeft <= 0}
             />
             <Button
-              title="Hủy giao dịch"
+              title="Hủy thanh toán"
               variant="outline"
               onPress={handleCancelPayment}
               loading={cancelling}
@@ -594,24 +595,13 @@ export function PaymentGatewayScreen({ route, navigation }: Props) {
             />
           </>
         ) : (
-          <>
-            <View style={styles.waitingBar}>
-              <ActivityIndicator size="small" color={COLORS.primary} />
-              <View style={styles.waitingTextCol}>
-                <Text style={styles.waitingTitle}>Đang chờ xác nhận thanh toán...</Text>
-                <Text style={styles.waitingSub}>
-                  Tự động kiểm tra mỗi 3 giây · Còn lại {formatCountdown(secondsLeft)}
-                </Text>
-              </View>
-            </View>
-            <Button
-              title="Hủy giao dịch"
-              variant="outline"
-              onPress={handleCancelPayment}
-              loading={cancelling}
-              style={styles.cancelBtn}
-            />
-          </>
+          <Button
+            title="Hủy thanh toán"
+            variant="outline"
+            onPress={handleCancelPayment}
+            loading={cancelling}
+            style={styles.cancelBtn}
+          />
         )}
       </View>
     </SafeAreaView>
@@ -898,28 +888,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
     gap: SPACING.sm,
-  },
-  waitingBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.md,
-    backgroundColor: COLORS.secondary,
-    borderRadius: BORDER_RADIUS.md,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.md,
-  },
-  waitingTextCol: {
-    flex: 1,
-  },
-  waitingTitle: {
-    ...TYPOGRAPHY.bodySmall,
-    fontWeight: '700',
-    color: COLORS.primary,
-  },
-  waitingSub: {
-    ...TYPOGRAPHY.caption,
-    color: COLORS.textSecondary,
-    marginTop: 2,
   },
   cancelBtn: {
     borderColor: COLORS.error,

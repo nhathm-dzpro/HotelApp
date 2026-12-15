@@ -20,6 +20,13 @@ export const paymentService = {
   async getBookingPaymentStatus(bookingId: number): Promise<BookingPaymentStatusResponse> {
     const res = await apiClient.get<ApiResponse<BookingPaymentStatusResponse>>(
       `/bookings/${bookingId}/payment-status`,
+      {
+        params: { _t: Date.now() },
+        headers: {
+          'Cache-Control': 'no-cache',
+          Pragma: 'no-cache',
+        },
+      },
     );
     return res.data.data!;
   },

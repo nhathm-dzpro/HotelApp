@@ -9,7 +9,14 @@ import { apiClient } from './api';
 export const bookingService = {
   async getMyBookings(status?: string): Promise<BookingResponse[]> {
     const res = await apiClient.get<ApiResponse<BookingResponse[]>>('/bookings/me', {
-      params: status ? { status } : undefined,
+      params: {
+        ...(status ? { status } : {}),
+        _t: Date.now(),
+      },
+      headers: {
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache',
+      },
     });
     return res.data.data ?? [];
   },

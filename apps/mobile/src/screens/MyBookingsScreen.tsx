@@ -37,27 +37,65 @@ const TABS: { key: BookingFilterTab; label: string }[] = [
 ];
 
 function getStatusBadge(status: BookingResponse['status']) {
-  if (status === BOOKING_STATUS.CONFIRMED || status === BOOKING_STATUS.PENDING) {
+  if (status === BOOKING_STATUS.CONFIRMED) {
     return {
-      label: 'Upcoming',
+      label: 'Đã xác nhận',
       bg: '#E8F7EF',
       text: COLORS.success,
       icon: 'checkmark-circle-outline' as const,
     };
   }
+  if (status === BOOKING_STATUS.PENDING) {
+    return {
+      label: 'Chờ duyệt',
+      bg: '#FEF3C7',
+      text: '#B45309',
+      icon: 'time-outline' as const,
+    };
+  }
   if (status === BOOKING_STATUS.COMPLETED) {
     return {
-      label: 'Completed',
+      label: 'Hoàn thành',
       bg: COLORS.secondary,
       text: COLORS.primary,
       icon: 'checkmark-done-outline' as const,
     };
   }
   return {
-    label: 'Cancelled',
+    label: 'Đã hủy',
     bg: '#FDECEC',
     text: COLORS.error,
     icon: 'close-circle-outline' as const,
+  };
+}
+
+function getPaymentBadge(paymentStatus?: string | null) {
+  const normalized = paymentStatus?.toUpperCase();
+  if (normalized === 'SUCCEEDED' || normalized === 'PAID') {
+    return {
+      label: 'Đã thanh toán',
+      bg: '#E8F7EF',
+      text: COLORS.success,
+    };
+  }
+  if (normalized === 'CANCELLED') {
+    return {
+      label: 'Đã hủy TT',
+      bg: '#F1F5F9',
+      text: COLORS.textSecondary,
+    };
+  }
+  if (normalized === 'FAILED') {
+    return {
+      label: 'TT thất bại',
+      bg: '#FDECEC',
+      text: COLORS.error,
+    };
+  }
+  return {
+    label: 'Chờ thanh toán',
+    bg: '#FEF3C7',
+    text: '#B45309',
   };
 }
 
@@ -73,9 +111,14 @@ export function MyBookingsScreen() {
 
   const [activeTab, setActiveTab] = useState<BookingFilterTab>('UPCOMING');
   const [refreshing, setRefreshing] = useState(false);
-  const [selectedBooking, setSelectedBooking] = useState<BookingResponse | null>(null);
+  const [selectedBookingId, setSelectedBookingId] = useState<number | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [reviewTarget, setReviewTarget] = useState<BookingResponse | null>(null);
+
+  const selectedBooking = useMemo(
+    () => (selectedBookingId !== null ? bookings.find((b) => b.id === selectedBookingId) ?? null : null),
+    [bookings, selectedBookingId],
+  );
 
   const loadBookings = useCallback(async () => {
     try {
@@ -124,7 +167,7 @@ export function MyBookingsScreen() {
             setCancelling(true);
             try {
               const updated = await cancelBooking(booking.id);
-              setSelectedBooking(updated);
+              setSelectedBookingId(updated.id);
               Alert.alert('Đã hủy', 'Đơn đặt phòng của bạn đã được hủy thành công.');
             } catch (err) {
               Alert.alert(
@@ -141,7 +184,7 @@ export function MyBookingsScreen() {
   };
 
   const handleOpenReview = (booking: BookingResponse) => {
-    setSelectedBooking(null);
+    setSelectedBookingId(null);
     setReviewTarget(booking);
   };
 
@@ -202,6 +245,7 @@ export function MyBookingsScreen() {
         }
         renderItem={({ item }) => {
           const badge = getStatusBadge(item.status);
+          const payBadge = getPaymentBadge(item.payment?.status);
           const thumb = item.coverImage ?? item.hotelThumbnail;
 
           return (
@@ -220,6 +264,11 @@ export function MyBookingsScreen() {
                     <View style={[styles.badge, { backgroundColor: badge.bg }]}>
                       <Ionicons name={badge.icon} size={12} color={badge.text} />
                       <Text style={[styles.badgeText, { color: badge.text }]}>{badge.label}</Text>
+                    </View>
+                    <View style={[styles.badge, { backgroundColor: payBadge.bg }]}>
+                      <Text style={[styles.badgeText, { color: payBadge.text }]}>
+                        {payBadge.label}
+                      </Text>
                     </View>
                     {item.bookingType === 'HOURLY' ? (
                       <View style={styles.hourlyBadge}>
@@ -248,7 +297,10 @@ export function MyBookingsScreen() {
                 <Text style={styles.bookingCodeText}>{item.bookingCode}</Text>
                 <TouchableOpacity
                   activeOpacity={0.75}
-                  onPress={() => setSelectedBooking(item)}
+                  onPress={() => {
+                    setSelectedBookingId(item.id);
+                    void loadBookings();
+                  }}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Text style={styles.viewDetailsLink}>View Details</Text>
@@ -273,14 +325,14 @@ export function MyBookingsScreen() {
         visible={selectedBooking !== null}
         transparent
         animationType="slide"
-        onRequestClose={() => setSelectedBooking(null)}
+        onRequestClose={() => setSelectedBookingId(null)}
       >
         <View style={styles.modalBackdrop}>
           {selectedBooking ? (
             <View style={styles.detailSheet}>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Booking Details</Text>
-                <TouchableOpacity onPress={() => setSelectedBooking(null)}>
+                <TouchableOpacity onPress={() => setSelectedBookingId(null)}>
                   <Ionicons name="close" size={22} color={COLORS.text} />
                 </TouchableOpacity>
               </View>
@@ -289,6 +341,23 @@ export function MyBookingsScreen() {
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Booking ID</Text>
                   <Text style={styles.detailValue}>{selectedBooking.bookingCode}</Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Trạng thái đơn</Text>
+                  <Text style={[styles.detailValue, { color: getStatusBadge(selectedBooking.status).text }]}>
+                    {getStatusBadge(selectedBooking.status).label}
+                  </Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Thanh toán</Text>
+                  <Text
+                    style={[
+                      styles.detailValue,
+                      { color: getPaymentBadge(selectedBooking.payment?.status).text },
+                    ]}
+                  >
+                    {getPaymentBadge(selectedBooking.payment?.status).label}
+                  </Text>
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Hotel</Text>
@@ -410,6 +479,7 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
   },
   listContent: {
+    flexGrow: 1,
     paddingBottom: SPACING.xxl,
   },
   card: {
