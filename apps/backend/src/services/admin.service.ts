@@ -11,6 +11,8 @@ import {
   AdminDashboardResponse,
   AdminHotelItem,
   AdminHotelRequest,
+  AdminPaymentConfigRequest,
+  AdminPendingPaymentsResponse,
   AdminRecentBooking,
   AdminReviewItem,
   AdminRoomRequest,
@@ -19,11 +21,13 @@ import {
   AdminUserItem,
   DashboardMonthlyStat,
   PaginatedResponse,
+  PaymentConfigDTO,
   Room,
 } from '@hotel-booking/shared';
 import { prisma } from '../config/prisma';
 import { AppError } from '../middlewares/error.middleware';
 import { formatBookingCode } from './booking.service';
+import { normalizeAccountNameAscii, resolveActivePaymentConfig } from './payment.service';
 
 const BOOKING_STATUS_VI: Record<PrismaBookingStatus, string> = {
   pending: 'Chờ xác nhận',
@@ -836,4 +840,358 @@ export async function deleteAdminReview(reviewId: number): Promise<{
       reviewCount,
     };
   });
+}
+
+// ==================== 5. PAYMENT CONFIG (VIETQR) & PENDING PAYMENTS ====================
+
+export async function getAdminPaymentConfig(): Promise<PaymentConfigDTO> {
+  const active = await resolveActivePaymentConfig();
+  if (!active) {
+    return {
+      id: 1,
+      bankId: '',
+      accountNumber: '',
+      accountName: '',
+      isConfigured: false,
+      updatedAt: null,
+    };
+  }
+  return {
+    id: 1,
+    bankId: active.bankId,
+    accountNumber: active.accountNumber,
+    accountName: active.accountName,
+    isConfigured: true,
+    updatedAt: active.updatedAt,
+  };
+}
+
+export async function upsertAdminPaymentConfig(
+  input: AdminPaymentConfigRequest,
+): Promise<PaymentConfigDTO> {
+  const bankId = input.bankId.trim().toUpperCase();
+  const accountNumber = input.accountNumber.trim();
+  const accountName = normalizeAccountNameAscii(input.accountName);
+
+  if (accountName.length < 2) {
+    throw new AppError('Tên chủ tài khoản không hợp lệ', 400);
+  }
+
+  const saved = await prisma.paymentConfig.upsert({
+    where: { id: 1 },
+    create: {
+      id: 1,
+      bankId,
+      accountNumber,
+      accountName,
+    },
+    update: {
+      bankId,
+      accountNumber,
+      accountName,
+    },
+  });
+
+  return {
+    id: saved.id,
+    bankId: saved.bankId,
+    accountNumber: saved.accountNumber,
+    accountName: saved.accountName,
+    isConfigured: true,
+    updatedAt: saved.updatedAt.toISOString(),
+  };
+}
+
+export async function listAdminPendingPayments(): Promise<AdminPendingPaymentsResponse> {
+  // Count & list bookings that are PAID (SUCCEEDED) and waiting for Admin room approval (pending)
+  const records = await prisma.booking.findMany({
+    where: {
+      status: PrismaBookingStatus.pending,
+      payments: {
+        some: {
+          status: PrismaPaymentStatus.SUCCEEDED,
+        },
+      },
+    },
+    include: {
+      user: { select: { fullName: true, email: true } },
+      room: {
+        select: {
+          id: true,
+          roomType: true,
+          hotel: { select: { id: true, name: true } },
+        },
+      },
+      payments: {
+        orderBy: { createdAt: 'desc' },
+        select: { status: true, provider: true },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+
+  const items: AdminBookingItem[] = records.map((b) => {
+    const primaryPayment =
+      b.payments.find((p) => p.status === PrismaPaymentStatus.SUCCEEDED) ?? b.payments[0] ?? null;
+    return {
+      id: b.id,
+      bookingCode: formatBookingCode(b.id),
+      customerName: b.user.fullName,
+      customerEmail: b.user.email,
+      hotelId: b.room.hotel.id,
+      hotelName: b.room.hotel.name,
+      roomId: b.room.id,
+      roomType: b.room.roomType,
+      guestsCount: b.guestsCount,
+      checkIn: b.checkIn.toISOString().slice(0, 10),
+      checkOut: b.checkOut.toISOString().slice(0, 10),
+      totalPrice: Number(b.totalPrice),
+      status: b.status,
+      paymentStatus: primaryPayment?.status ?? null,
+      paymentProvider: primaryPayment?.provider ?? null,
+      createdAt: b.createdAt.toISOString(),
+    };
+  });
+
+  return {
+    count: items.length,
+    items,
+  };
+}
+
+export async function approveAdminBooking(bookingId: number): Promise<AdminBookingItem> {
+  const id = parsePositiveId(bookingId, 'ID đơn đặt phòng');
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const existing = await tx.booking.findUnique({
+      where: { id },
+      include: {
+        user: { select: { fullName: true, email: true } },
+        room: {
+          select: {
+            id: true,
+            roomType: true,
+            hotel: { select: { id: true, name: true } },
+          },
+        },
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          select: { status: true, provider: true },
+        },
+      },
+    });
+
+    if (!existing) {
+      throw new AppError('Không tìm thấy đơn đặt phòng', 404);
+    }
+    if (existing.status === PrismaBookingStatus.cancelled) {
+      throw new AppError('Không thể duyệt đơn đặt phòng đã bị hủy', 400);
+    }
+
+    const saved = await tx.booking.update({
+      where: { id },
+      data: { status: PrismaBookingStatus.confirmed },
+      include: {
+        user: { select: { fullName: true, email: true } },
+        room: {
+          select: {
+            id: true,
+            roomType: true,
+            hotel: { select: { id: true, name: true } },
+          },
+        },
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          select: { status: true, provider: true },
+        },
+      },
+    });
+
+    const bookingCode = formatBookingCode(saved.id);
+    const hotelName = saved.room.hotel.name;
+
+    await tx.notification.create({
+      data: {
+        userId: saved.userId,
+        title: 'Đặt phòng đã được duyệt!',
+        message: `Khách sạn ${hotelName} đã duyệt đơn đặt phòng ${bookingCode} của bạn. Chúc bạn có kỳ nghỉ tuyệt vời!`,
+        type: 'booking_confirmed',
+      },
+    });
+
+    return saved;
+  });
+
+  const primaryPayment =
+    updated.payments.find((p) => p.status === PrismaPaymentStatus.SUCCEEDED) ??
+    updated.payments[0] ??
+    null;
+
+  return {
+    id: updated.id,
+    bookingCode: formatBookingCode(updated.id),
+    customerName: updated.user.fullName,
+    customerEmail: updated.user.email,
+    hotelId: updated.room.hotel.id,
+    hotelName: updated.room.hotel.name,
+    roomId: updated.room.id,
+    roomType: updated.room.roomType,
+    guestsCount: updated.guestsCount,
+    checkIn: updated.checkIn.toISOString().slice(0, 10),
+    checkOut: updated.checkOut.toISOString().slice(0, 10),
+    totalPrice: Number(updated.totalPrice),
+    status: updated.status,
+    paymentStatus: primaryPayment?.status ?? null,
+    paymentProvider: primaryPayment?.provider ?? null,
+    createdAt: updated.createdAt.toISOString(),
+  };
+}
+
+export async function confirmAdminBookingPayment(bookingId: number): Promise<AdminBookingItem> {
+  const id = parsePositiveId(bookingId, 'ID đơn đặt phòng');
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const existing = await tx.booking.findUnique({
+      where: { id },
+      include: {
+        user: { select: { fullName: true, email: true } },
+        room: {
+          select: {
+            id: true,
+            roomType: true,
+            hotel: { select: { id: true, name: true } },
+          },
+        },
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          include: { attempts: { orderBy: { attemptNumber: 'desc' } } },
+        },
+      },
+    });
+
+    if (!existing) {
+      throw new AppError('Không tìm thấy đơn đặt phòng', 404);
+    }
+    if (existing.status === PrismaBookingStatus.cancelled) {
+      throw new AppError('Không thể xác nhận thanh toán cho đơn đã bị hủy', 400);
+    }
+
+    const now = new Date();
+    const amount = Math.round(Number(existing.totalPrice));
+    const orderCode = `HOTEL${existing.id}`;
+    const providerRef = `ADMIN_VQR_${existing.id}_${Date.now()}`;
+
+    const succeededPayment = existing.payments.find(
+      (p) => p.status === PrismaPaymentStatus.SUCCEEDED,
+    );
+    const latestPayment = existing.payments[0] ?? null;
+
+    if (!succeededPayment) {
+      if (latestPayment) {
+        const nextAttempt =
+          latestPayment.attempts.reduce((max, a) => Math.max(max, a.attemptNumber), 0) + 1;
+        await tx.paymentAttempt.create({
+          data: {
+            paymentId: latestPayment.id,
+            attemptNumber: nextAttempt,
+            providerReference: providerRef,
+            status: 'SUCCEEDED',
+            startedAt: now,
+            completedAt: now,
+          },
+        });
+        await tx.payment.update({
+          where: { id: latestPayment.id },
+          data: {
+            status: PrismaPaymentStatus.SUCCEEDED,
+            providerPaymentId: providerRef,
+            paidAt: now,
+          },
+        });
+      } else {
+        const createdPayment = await tx.payment.create({
+          data: {
+            bookingId: existing.id,
+            amount,
+            currency: 'VND',
+            provider: 'VIETQR',
+            paymentMethodName: 'VietQR Chuyển khoản',
+            transactionRef: orderCode,
+            providerPaymentId: providerRef,
+            idempotencyKey: `admin_confirm_b${existing.id}_${Date.now()}`,
+            status: PrismaPaymentStatus.SUCCEEDED,
+            paidAt: now,
+          },
+        });
+        await tx.paymentAttempt.create({
+          data: {
+            paymentId: createdPayment.id,
+            attemptNumber: 1,
+            providerReference: providerRef,
+            status: 'SUCCEEDED',
+            startedAt: now,
+            completedAt: now,
+          },
+        });
+      }
+    }
+
+    const saved = await tx.booking.update({
+      where: { id },
+      data: { status: PrismaBookingStatus.confirmed },
+      include: {
+        user: { select: { fullName: true, email: true } },
+        room: {
+          select: {
+            id: true,
+            roomType: true,
+            hotel: { select: { id: true, name: true } },
+          },
+        },
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          select: { status: true, provider: true },
+        },
+      },
+    });
+
+    const bookingCode = formatBookingCode(saved.id);
+    const hotelName = saved.room.hotel.name;
+
+    await tx.notification.create({
+      data: {
+        userId: saved.userId,
+        title: 'Thanh toán thành công!',
+        message: `Đơn đặt phòng ${bookingCode} tại ${hotelName} (${amount.toLocaleString('vi-VN')} ₫) đã được xác nhận thanh toán qua VietQR.`,
+        type: 'booking_confirmed',
+      },
+    });
+
+    return saved;
+  });
+
+  const primaryPayment =
+    updated.payments.find((p) => p.status === PrismaPaymentStatus.SUCCEEDED) ??
+    updated.payments[0] ??
+    null;
+
+  return {
+    id: updated.id,
+    bookingCode: formatBookingCode(updated.id),
+    customerName: updated.user.fullName,
+    customerEmail: updated.user.email,
+    hotelId: updated.room.hotel.id,
+    hotelName: updated.room.hotel.name,
+    roomId: updated.room.id,
+    roomType: updated.room.roomType,
+    guestsCount: updated.guestsCount,
+    checkIn: updated.checkIn.toISOString().slice(0, 10),
+    checkOut: updated.checkOut.toISOString().slice(0, 10),
+    totalPrice: Number(updated.totalPrice),
+    status: updated.status,
+    paymentStatus: primaryPayment?.status ?? null,
+    paymentProvider: primaryPayment?.provider ?? null,
+    createdAt: updated.createdAt.toISOString(),
+  };
 }

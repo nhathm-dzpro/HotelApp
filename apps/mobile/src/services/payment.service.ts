@@ -1,13 +1,29 @@
 import {
   ApiResponse,
+  BookingPaymentStatusResponse,
   BookingResponse,
   ConfirmPaymentRequest,
   CreatePaymentUrlRequest,
   CreatePaymentUrlResponse,
+  VietQrPaymentInfo,
 } from '@hotel-booking/shared';
 import { apiClient } from './api';
 
 export const paymentService = {
+  async getVietQr(bookingId: number): Promise<VietQrPaymentInfo> {
+    const res = await apiClient.get<ApiResponse<VietQrPaymentInfo>>(
+      `/payments/vietqr/${bookingId}`,
+    );
+    return res.data.data!;
+  },
+
+  async getBookingPaymentStatus(bookingId: number): Promise<BookingPaymentStatusResponse> {
+    const res = await apiClient.get<ApiResponse<BookingPaymentStatusResponse>>(
+      `/bookings/${bookingId}/payment-status`,
+    );
+    return res.data.data!;
+  },
+
   async createPaymentUrl(
     payload: CreatePaymentUrlRequest,
     idempotencyKey?: string,

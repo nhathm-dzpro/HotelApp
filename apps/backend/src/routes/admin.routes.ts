@@ -4,6 +4,7 @@ import { authMiddleware } from '../middlewares/auth.middleware';
 import { requireAdmin } from '../middlewares/admin.middleware';
 import {
   validateAdminHotel,
+  validateAdminPaymentConfig,
   validateAdminRoom,
   validateAdminUpdateBookingStatus,
   validateAdminUpdateUser,
@@ -17,11 +18,25 @@ router.use(authMiddleware, requireAdmin);
 router.get('/dashboard', adminController.getDashboard);
 
 // Bookings
+router.get('/bookings/pending-payments', adminController.getPendingPayments);
 router.get('/bookings', adminController.getBookings);
+router.patch('/bookings/:id/approve', adminController.approveBooking);
+router.patch(
+  '/bookings/:id/confirm-payment',
+  adminController.confirmBookingPayment,
+);
 router.patch(
   '/bookings/:id/status',
   validateAdminUpdateBookingStatus,
   adminController.updateBookingStatus,
+);
+
+// Payment Config (VietQR)
+router.get('/payment-config', adminController.getPaymentConfig);
+router.put(
+  '/payment-config',
+  validateAdminPaymentConfig,
+  adminController.upsertPaymentConfig,
 );
 
 // Hotels & Rooms

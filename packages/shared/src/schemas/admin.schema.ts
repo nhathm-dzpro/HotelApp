@@ -44,7 +44,17 @@ export const adminUpdateUserSchema = z.object({
   role: z.enum(['customer', 'admin']),
 });
 
+export const adminPaymentConfigSchema = z.object({
+  bankId: z.string().trim().min(2, 'Vui lòng chọn ngân hàng').max(20),
+  accountNumber: z
+    .string()
+    .trim()
+    .regex(/^[0-9A-Za-z]{4,30}$/, 'Số tài khoản không hợp lệ (4–30 ký tự)'),
+  accountName: z.string().trim().min(2, 'Vui lòng nhập tên chủ tài khoản').max(150),
+});
+
 export type AdminUpdateBookingStatusRequest = z.infer<typeof adminUpdateBookingStatusSchema>;
 export type AdminHotelRequest = z.infer<typeof adminHotelSchema>;
 export type AdminRoomRequest = z.infer<typeof adminRoomSchema>;
 export type AdminUpdateUserRequest = z.infer<typeof adminUpdateUserSchema>;
+export type AdminPaymentConfigRequest = z.infer<typeof adminPaymentConfigSchema>;

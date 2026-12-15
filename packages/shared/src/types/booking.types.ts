@@ -70,3 +70,21 @@ export interface BookingResponse {
 }
 
 export type Booking = BookingResponse;
+
+export interface VietQrPaymentInfo {
+  qrUrl: string;
+  bankId: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  amount: number;
+  orderCode: string;
+  bookingStatus: BookingStatus;
+  paymentStatus: PaymentStatus | 'PAID' | null;
+}
+
+export interface BookingPaymentStatusResponse {
+  bookingId: number;
+  bookingStatus: BookingStatus;
+  paymentStatus: PaymentStatus | 'PAID' | null;
+}

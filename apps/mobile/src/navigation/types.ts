@@ -44,6 +44,7 @@ export type RootStackParamList = {
     checkOut: string;
     totalPrice: number;
     paymentLabel?: string;
+    pendingApproval?: boolean;
   };
   Favorites: undefined;
   Notifications: undefined;

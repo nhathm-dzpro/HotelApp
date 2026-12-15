@@ -263,3 +263,13 @@ model Notification {
   @@index([userId, isRead])
   @@map("notifications")
 }
+
+model PaymentConfig {
+  id            Int      @id @default(1)
+  bankId        String   @map("bank_id") @db.VarChar(20)
+  accountNumber String   @map("account_number") @db.VarChar(50)
+  accountName   String   @map("account_name") @db.VarChar(150)
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("payment_configs")
+}

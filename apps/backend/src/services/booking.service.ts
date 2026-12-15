@@ -10,6 +10,7 @@ import {
   BOOKING_STATUS,
   BOOKING_TYPES,
   BookedSlot,
+  BookingPaymentStatusResponse,
   BookingResponse,
   CreateBookingRequest,
 } from '@hotel-booking/shared';
@@ -383,6 +384,40 @@ export async function listUserBookings(
 
   const reviewedHotelIds = new Set(userReviews.map((r) => r.hotelId));
   return records.map((record) => mapBooking(record, reviewedHotelIds));
+}
+
+export async function getBookingPaymentStatus(
+  userId: number,
+  bookingId: number,
+): Promise<BookingPaymentStatusResponse> {
+  if (!Number.isInteger(bookingId) || bookingId <= 0) {
+    throw new AppError('ID đơn đặt phòng không hợp lệ', 400);
+  }
+
+  const record = await prisma.booking.findFirst({
+    where: { id: bookingId, userId },
+    select: {
+      id: true,
+      status: true,
+      payments: {
+        orderBy: { createdAt: 'desc' },
+        select: { status: true },
+      },
+    },
+  });
+
+  if (!record) {
+    throw new AppError('Không tìm thấy đơn đặt phòng', 404);
+  }
+
+  const succeeded = record.payments.find((p) => p.status === PrismaPaymentStatus.SUCCEEDED);
+  const paymentStatus = succeeded ? 'PAID' : (record.payments[0]?.status ?? 'PENDING');
+
+  return {
+    bookingId: record.id,
+    bookingStatus: record.status,
+    paymentStatus,
+  };
 }
 
 export async function getBookingById(userId: number, bookingId: number): Promise<BookingResponse> {

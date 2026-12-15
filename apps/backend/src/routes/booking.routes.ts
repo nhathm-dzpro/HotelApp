@@ -8,6 +8,7 @@ const router = Router();
 router.use(authMiddleware);
 router.get('/me', bookingController.getMyBookings);
 router.get('/', bookingController.getMyBookings);
+router.get('/:id/payment-status', bookingController.getMyBookingPaymentStatus);
 router.post('/', validateCreateBooking, bookingController.createBooking);
 router.patch('/:id/cancel', bookingController.cancelMyBooking);
 

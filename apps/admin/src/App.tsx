@@ -7,6 +7,7 @@ import { BookingsPage } from './pages/BookingsPage';
 import { HotelsPage } from './pages/HotelsPage';
 import { UsersPage } from './pages/UsersPage';
 import { ReviewsPage } from './pages/ReviewsPage';
+import { PaymentSettingsPage } from './pages/PaymentSettingsPage';
 import { useAuthStore } from './store/authStore';
 
 function RequireAdmin({ children }: { children: React.ReactNode }) {
@@ -52,6 +53,7 @@ export default function App() {
         <Route path="hotels" element={<HotelsPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="reviews" element={<ReviewsPage />} />
+        <Route path="payment-settings" element={<PaymentSettingsPage />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/dashboard" replace />} />

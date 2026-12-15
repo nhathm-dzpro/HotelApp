@@ -21,6 +21,30 @@ export const BOOKING_TYPES = {
 
 export type BookingType = (typeof BOOKING_TYPES)[keyof typeof BOOKING_TYPES];
 
+export interface VietQrBankOption {
+  bankId: string;
+  shortName: string;
+  fullName: string;
+}
+
+export const VIETQR_BANKS: VietQrBankOption[] = [
+  { bankId: 'MB', shortName: 'MB Bank', fullName: 'Ngân hàng TMCP Quân Đội (MB Bank)' },
+  { bankId: 'VCB', shortName: 'Vietcombank', fullName: 'Ngân hàng TMCP Ngoại Thương (Vietcombank)' },
+  { bankId: 'TCB', shortName: 'Techcombank', fullName: 'Ngân hàng TMCP Kỹ Thương (Techcombank)' },
+  { bankId: 'ACB', shortName: 'ACB', fullName: 'Ngân hàng TMCP Á Châu (ACB)' },
+  { bankId: 'BIDV', shortName: 'BIDV', fullName: 'Ngân hàng TMCP Đầu Tư & Phát Triển (BIDV)' },
+  { bankId: 'ICB', shortName: 'VietinBank', fullName: 'Ngân hàng TMCP Công Thương (VietinBank)' },
+  { bankId: 'TPB', shortName: 'TPBank', fullName: 'Ngân hàng TMCP Tiên Phong (TPBank)' },
+  { bankId: 'VPB', shortName: 'VPBank', fullName: 'Ngân hàng TMCP Việt Nam Thịnh Vượng (VPBank)' },
+  { bankId: 'STB', shortName: 'Sacombank', fullName: 'Ngân hàng TMCP Sài Gòn Thương Tín (Sacombank)' },
+  { bankId: 'VBA', shortName: 'Agribank', fullName: 'Ngân hàng Nông Nghiệp & PTNT (Agribank)' },
+  { bankId: 'VIB', shortName: 'VIB', fullName: 'Ngân hàng TMCP Quốc Tế (VIB)' },
+  { bankId: 'OCB', shortName: 'OCB', fullName: 'Ngân hàng TMCP Phương Đông (OCB)' },
+  { bankId: 'SHB', shortName: 'SHB', fullName: 'Ngân hàng TMCP Sài Gòn - Hà Nội (SHB)' },
+  { bankId: 'HDB', shortName: 'HDBank', fullName: 'Ngân hàng TMCP Phát Triển TP.HCM (HDBank)' },
+  { bankId: 'MSB', shortName: 'MSB', fullName: 'Ngân hàng TMCP Hàng Hải (MSB)' },
+];
+
 export const PAYMENT_STATUS = {
   PENDING: 'PENDING',
   PROCESSING: 'PROCESSING',

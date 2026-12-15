@@ -23,6 +23,21 @@ export async function getMyBookings(req: Request, res: Response, next: NextFunct
   }
 }
 
+export async function getMyBookingPaymentStatus(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = req.user!.userId;
+    const bookingId = Number(req.params.id);
+    const data = await bookingService.getBookingPaymentStatus(userId, bookingId);
+    sendSuccess(res, data, 'Lấy trạng thái thanh toán thành công');
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function cancelMyBooking(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = req.user!.userId;

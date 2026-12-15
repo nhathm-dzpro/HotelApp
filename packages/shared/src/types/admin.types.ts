@@ -78,3 +78,17 @@ export interface AdminReviewItem {
   comment?: string | null;
   createdAt: string;
 }
+
+export interface PaymentConfigDTO {
+  id: number;
+  bankId: string;
+  accountNumber: string;
+  accountName: string;
+  isConfigured: boolean;
+  updatedAt?: string | null;
+}
+
+export interface AdminPendingPaymentsResponse {
+  count: number;
+  items: AdminBookingItem[];
+}

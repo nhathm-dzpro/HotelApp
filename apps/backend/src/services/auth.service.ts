@@ -253,6 +253,7 @@ export async function deleteAccount(
   const todayIso = new Date().toISOString().slice(0, 10);
   const todayStartUtc = new Date(`${todayIso}T00:00:00.000Z`);
   const anonymizedPassword = await hashPassword(crypto.randomUUID());
+  const kycUrlsToRemove = [record.cccdFrontUrl, record.cccdBackUrl];
 
   await prisma.$transaction(async (tx) => {
     // 1. Block deletion if there are active upcoming/in-progress bookings not yet checked out
@@ -284,19 +285,39 @@ export async function deleteAccount(
       },
     });
 
-    // 3. Soft-delete & anonymize user to preserve financial/booking/review referential integrity
+    // 3. Soft-delete & wipe all user PII while preserving Booking, Payment, PaymentAttempt, Refund, Review
     const anonymizedEmail = `deleted_${userId}_${Date.now()}@deleted.local`;
     await tx.user.update({
       where: { id: userId },
       data: {
-        deletedAt: new Date(),
+        fullName: 'Người dùng đã xóa',
         email: anonymizedEmail,
-        phone: null,
-        fullName: 'Tài khoản đã xóa',
         password: anonymizedPassword,
+        phone: null,
+        dateOfBirth: null,
+        cccdNumber: null,
+        cccdFrontUrl: null,
+        cccdBackUrl: null,
+        kycStatus: 'UNVERIFIED',
+        kycVerifiedAt: null,
+        deletedAt: new Date(),
       },
     });
   });
+
+  // 4. Remove physical CCCD files on disk after DB transaction commits
+  const kycDir = path.resolve(process.cwd(), 'uploads', 'kyc');
+  for (const url of kycUrlsToRemove) {
+    if (!url || !url.startsWith('/uploads/kyc/')) continue;
+    const fileName = path.basename(url);
+    const fullPath = path.resolve(kycDir, fileName);
+    if (!fullPath.startsWith(kycDir)) continue;
+    try {
+      await fs.unlink(fullPath);
+    } catch {
+      // Ignore if file already removed or does not exist
+    }
+  }
 
   return { deleted: true };
 }

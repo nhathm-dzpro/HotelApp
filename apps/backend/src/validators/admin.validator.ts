@@ -1,5 +1,6 @@
 import {
   adminHotelSchema,
+  adminPaymentConfigSchema,
   adminRoomSchema,
   adminUpdateBookingStatusSchema,
   adminUpdateUserSchema,
@@ -10,3 +11,4 @@ export const validateAdminUpdateBookingStatus = validateBody(adminUpdateBookingS
 export const validateAdminHotel = validateBody(adminHotelSchema);
 export const validateAdminRoom = validateBody(adminRoomSchema);
 export const validateAdminUpdateUser = validateBody(adminUpdateUserSchema);
+export const validateAdminPaymentConfig = validateBody(adminPaymentConfigSchema);

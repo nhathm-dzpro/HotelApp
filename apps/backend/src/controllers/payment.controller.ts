@@ -51,6 +51,35 @@ export async function confirmPayment(
   }
 }
 
+export async function getVietQr(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = req.user!.userId;
+    const bookingId = Number(req.params.bookingId);
+    const data = await paymentService.getVietQrForBooking(userId, bookingId);
+    sendSuccess(res, data, 'Sinh mã VietQR thanh toán thành công');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function sepayWebhook(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const authHeader = req.header('Authorization');
+    const result = await paymentService.handleSepayWebhook(authHeader, req.body ?? {});
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function vnpayReturn(
   req: Request,
   res: Response,

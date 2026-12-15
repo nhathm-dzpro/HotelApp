@@ -4,6 +4,8 @@ import {
   AdminDashboardResponse,
   AdminHotelItem,
   AdminHotelRequest,
+  AdminPaymentConfigRequest,
+  AdminPendingPaymentsResponse,
   AdminReviewItem,
   AdminRoomRequest,
   AdminUpdateBookingStatusRequest,
@@ -11,6 +13,7 @@ import {
   AdminUserItem,
   ApiResponse,
   PaginatedResponse,
+  PaymentConfigDTO,
   Room,
 } from '@hotel-booking/shared';
 import { apiClient } from './api';
@@ -51,6 +54,41 @@ export const adminService = {
   ): Promise<AdminBookingItem> {
     const res = await apiClient.patch<ApiResponse<AdminBookingItem>>(
       `/admin/bookings/${bookingId}/status`,
+      payload,
+    );
+    return res.data.data!;
+  },
+
+  async getPendingPayments(): Promise<AdminPendingPaymentsResponse> {
+    const res = await apiClient.get<ApiResponse<AdminPendingPaymentsResponse>>(
+      '/admin/bookings/pending-payments',
+    );
+    return res.data.data ?? { count: 0, items: [] };
+  },
+
+  async approveBooking(bookingId: number): Promise<AdminBookingItem> {
+    const res = await apiClient.patch<ApiResponse<AdminBookingItem>>(
+      `/admin/bookings/${bookingId}/approve`,
+    );
+    return res.data.data!;
+  },
+
+  async confirmBookingPayment(bookingId: number): Promise<AdminBookingItem> {
+    const res = await apiClient.patch<ApiResponse<AdminBookingItem>>(
+      `/admin/bookings/${bookingId}/confirm-payment`,
+    );
+    return res.data.data!;
+  },
+
+  // Payment Config (VietQR)
+  async getPaymentConfig(): Promise<PaymentConfigDTO> {
+    const res = await apiClient.get<ApiResponse<PaymentConfigDTO>>('/admin/payment-config');
+    return res.data.data!;
+  },
+
+  async savePaymentConfig(payload: AdminPaymentConfigRequest): Promise<PaymentConfigDTO> {
+    const res = await apiClient.put<ApiResponse<PaymentConfigDTO>>(
+      '/admin/payment-config',
       payload,
     );
     return res.data.data!;

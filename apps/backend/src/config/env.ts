@@ -14,4 +14,8 @@ export const env = {
   VNPAY_URL: process.env.VNPAY_URL ?? 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
   VNPAY_RETURN_URL:
     process.env.VNPAY_RETURN_URL ?? 'http://localhost:3000/api/v1/payments/vnpay-return',
+  VIETQR_BANK_ID: process.env.VIETQR_BANK_ID ?? '',
+  VIETQR_ACCOUNT_NUMBER: process.env.VIETQR_ACCOUNT_NUMBER ?? '',
+  VIETQR_ACCOUNT_NAME: process.env.VIETQR_ACCOUNT_NAME ?? '',
+  SEPAY_API_KEY: process.env.SEPAY_API_KEY ?? '',
 } as const;

@@ -43,6 +43,72 @@ export async function updateBookingStatus(
   }
 }
 
+export async function getPendingPayments(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await adminService.listAdminPendingPayments();
+    sendSuccess(res, data, 'Lấy danh sách đơn chờ xác nhận thanh toán thành công');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function approveBooking(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await adminService.approveAdminBooking(Number(req.params.id));
+    sendSuccess(res, data, 'Duyệt đơn đặt phòng thành công');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function confirmBookingPayment(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await adminService.confirmAdminBookingPayment(Number(req.params.id));
+    sendSuccess(res, data, 'Xác nhận đã nhận tiền thanh toán thành công');
+  } catch (err) {
+    next(err);
+  }
+}
+
+// Payment Config (VietQR)
+export async function getPaymentConfig(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await adminService.getAdminPaymentConfig();
+    sendSuccess(res, data, 'Lấy cấu hình tài khoản ngân hàng nhận tiền thành công');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function upsertPaymentConfig(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await adminService.upsertAdminPaymentConfig(req.body);
+    sendSuccess(res, data, 'Lưu cấu hình tài khoản ngân hàng nhận tiền thành công');
+  } catch (err) {
+    next(err);
+  }
+}
+
 // Hotels & Rooms
 export async function getHotels(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

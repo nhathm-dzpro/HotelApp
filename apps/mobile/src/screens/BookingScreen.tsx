@@ -49,7 +49,7 @@ type PickerTarget = 'checkIn' | 'checkOut' | null;
 
 type SelectedPaymentChoice =
   | { kind: 'LINKED'; method: PaymentMethodDTO }
-  | { kind: 'GATEWAY'; provider: 'VNPAY' | 'MOMO'; label: string };
+  | { kind: 'GATEWAY'; provider: 'VIETQR' | 'VNPAY' | 'MOMO'; label: string };
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const HOURLY_TIME_SLOTS = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00', '20:00', '22:00'];
@@ -82,21 +82,27 @@ function isRangeOverlappingBooked(
 }
 
 const GATEWAY_OPTIONS: {
-  id: 'VNPAY' | 'MOMO';
+  id: 'VIETQR' | 'VNPAY' | 'MOMO';
   title: string;
   subtitle: string;
   icon: keyof typeof Ionicons.glyphMap;
 }[] = [
   {
+    id: 'VIETQR',
+    title: 'Chuyển khoản VietQR 24/7',
+    subtitle: 'Quét mã VietQR ngân hàng · Tự động xác nhận sau vài giây',
+    icon: 'qr-code-outline',
+  },
+  {
     id: 'VNPAY',
     title: 'VNPay QR / E-Wallet',
-    subtitle: 'Quét mã VNPay QR hoặc thẻ ATM / ngân hàng nội địa',
-    icon: 'qr-code-outline',
+    subtitle: 'Quét mã VietQR / thẻ ATM ngân hàng nội địa',
+    icon: 'card-outline',
   },
   {
     id: 'MOMO',
     title: 'MoMo QR Gateway',
-    subtitle: 'Thanh toán qua mã QR cổng MoMo Sandbox',
+    subtitle: 'Thanh toán nhanh bằng mã QR chuyển khoản',
     icon: 'wallet-outline',
   },
 ];
@@ -132,8 +138,8 @@ export function BookingScreen({ route, navigation }: Props) {
   const [loadingSlots, setLoadingSlots] = useState<boolean>(false);
   const [paymentChoice, setPaymentChoice] = useState<SelectedPaymentChoice>({
     kind: 'GATEWAY',
-    provider: 'VNPAY',
-    label: 'VNPay QR',
+    provider: 'VIETQR',
+    label: 'Chuyển khoản VietQR 24/7',
   });
 
   const todayIso = useMemo(() => getTodayIso(), []);

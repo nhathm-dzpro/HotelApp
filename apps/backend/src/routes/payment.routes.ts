@@ -8,10 +8,12 @@ import {
 
 const router = Router();
 
-// VNPay callback does not carry user JWT header
+// External webhook / callback endpoints (do not carry user JWT header)
 router.get('/vnpay-return', paymentController.vnpayReturn);
+router.post('/sepay-webhook', paymentController.sepayWebhook);
 
 // Authenticated client payment endpoints
+router.get('/vietqr/:bookingId', authMiddleware, paymentController.getVietQr);
 router.post('/create-url', authMiddleware, validateCreatePaymentUrl, paymentController.createPaymentUrl);
 router.post('/confirm', authMiddleware, validateConfirmPayment, paymentController.confirmPayment);
 

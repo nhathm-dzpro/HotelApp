@@ -9,6 +9,8 @@ import {
   ConfirmPaymentRequest,
   CreatePaymentUrlRequest,
   CreatePaymentUrlResponse,
+  VIETQR_BANKS,
+  VietQrPaymentInfo,
 } from '@hotel-booking/shared';
 import { env } from '../config/env';
 import { prisma } from '../config/prisma';
@@ -76,6 +78,279 @@ function buildVnpaySandboxUrl(params: {
 function resolveProviderName(code: string): string {
   const found = ALL_PAYMENT_PROVIDERS.find((p) => p.code === code.toUpperCase());
   return found ? found.name : code;
+}
+
+export function normalizeAccountNameAscii(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+}
+
+export async function resolveActivePaymentConfig(): Promise<{
+  bankId: string;
+  accountNumber: string;
+  accountName: string;
+  updatedAt: string | null;
+} | null> {
+  const dbConfig = await prisma.paymentConfig.findUnique({ where: { id: 1 } });
+  if (dbConfig && dbConfig.bankId && dbConfig.accountNumber && dbConfig.accountName) {
+    return {
+      bankId: dbConfig.bankId,
+      accountNumber: dbConfig.accountNumber,
+      accountName: dbConfig.accountName,
+      updatedAt: dbConfig.updatedAt.toISOString(),
+    };
+  }
+  if (env.VIETQR_BANK_ID && env.VIETQR_ACCOUNT_NUMBER && env.VIETQR_ACCOUNT_NAME) {
+    return {
+      bankId: env.VIETQR_BANK_ID.trim().toUpperCase(),
+      accountNumber: env.VIETQR_ACCOUNT_NUMBER.trim(),
+      accountName: normalizeAccountNameAscii(env.VIETQR_ACCOUNT_NAME),
+      updatedAt: null,
+    };
+  }
+  return null;
+}
+
+export async function getVietQrForBooking(
+  userId: number,
+  bookingId: number,
+): Promise<VietQrPaymentInfo> {
+  if (!Number.isInteger(bookingId) || bookingId <= 0) {
+    throw new AppError('ID đơn đặt phòng không hợp lệ', 400);
+  }
+
+  const booking = await prisma.booking.findFirst({
+    where: { id: bookingId, userId },
+    include: {
+      payments: { orderBy: { createdAt: 'desc' } },
+    },
+  });
+
+  if (!booking) {
+    throw new AppError('Không tìm thấy đơn đặt phòng', 404);
+  }
+
+  const config = await resolveActivePaymentConfig();
+  if (!config) {
+    throw new AppError('Hệ thống chưa cấu hình tài khoản ngân hàng nhận tiền', 400);
+  }
+
+  const amount = Math.round(Number(booking.totalPrice));
+  const orderCode = `HOTEL${booking.id}`;
+
+  const succeededPayment = booking.payments.find(
+    (p) => p.status === PrismaPaymentStatus.SUCCEEDED,
+  );
+  let activePayment = succeededPayment ?? booking.payments.find((p) => p.status === PrismaPaymentStatus.PENDING);
+
+  // Ensure a PENDING VietQR payment record exists so Admin can confirm it seamlessly
+  if (!activePayment && booking.status === PrismaBookingStatus.pending) {
+    activePayment = await prisma.payment.create({
+      data: {
+        bookingId: booking.id,
+        amount,
+        currency: 'VND',
+        provider: 'VIETQR',
+        paymentMethodName: `VietQR (${config.bankId})`,
+        transactionRef: orderCode,
+        idempotencyKey: `vietqr_b${booking.id}_${Date.now()}`,
+        status: PrismaPaymentStatus.PENDING,
+      },
+    });
+  }
+
+  const qrUrl = `https://img.vietqr.io/image/${encodeURIComponent(config.bankId)}-${encodeURIComponent(config.accountNumber)}-compact2.png?amount=${amount}&addInfo=${encodeURIComponent(orderCode)}&accountName=${encodeURIComponent(config.accountName)}`;
+  const matchedBank = VIETQR_BANKS.find(
+    (b) => b.bankId.toUpperCase() === config.bankId.toUpperCase(),
+  );
+
+  return {
+    qrUrl,
+    bankId: config.bankId,
+    bankName: matchedBank ? matchedBank.shortName : config.bankId,
+    accountNumber: config.accountNumber,
+    accountName: config.accountName,
+    amount,
+    orderCode,
+    bookingStatus: booking.status,
+    paymentStatus:
+      activePayment?.status === PrismaPaymentStatus.SUCCEEDED
+        ? 'PAID'
+        : (activePayment?.status ?? 'PENDING'),
+  };
+}
+
+export interface SepayWebhookPayload {
+  id?: number | string;
+  gateway?: string;
+  transactionDate?: string;
+  accountNumber?: string;
+  subAccount?: string | null;
+  code?: string | null;
+  content?: string;
+  transferType?: string;
+  description?: string;
+  transferAmount?: number;
+  referenceCode?: string;
+}
+
+export async function handleSepayWebhook(
+  authHeader: string | undefined,
+  payload: SepayWebhookPayload,
+): Promise<{ success: boolean; matched: boolean; bookingId?: number; reason?: string }> {
+  // 1. Verify SePay API Key header: "Authorization: Apikey <SEPAY_API_KEY>"
+  if (env.SEPAY_API_KEY) {
+    const matchAuth = typeof authHeader === 'string' ? /^Apikey\s+(.+)$/i.exec(authHeader.trim()) : null;
+    const providedKey = matchAuth ? matchAuth[1].trim() : '';
+    const expectedBuf = Buffer.from(env.SEPAY_API_KEY, 'utf-8');
+    const providedBuf = Buffer.from(providedKey, 'utf-8');
+    const isValidKey =
+      expectedBuf.length === providedBuf.length &&
+      crypto.timingSafeEqual(expectedBuf, providedBuf);
+
+    if (!isValidKey) {
+      throw new AppError('Unauthorized SePay webhook API key', 401);
+    }
+  } else {
+    console.warn(
+      '[SePay Webhook] Cảnh báo: Chưa cấu hình SEPAY_API_KEY trong .env — bỏ qua bước xác thực header.',
+    );
+  }
+
+  // 2. Only process incoming transfers
+  if (payload.transferType && payload.transferType.toLowerCase() !== 'in') {
+    return { success: true, matched: false, reason: 'not_incoming_transfer' };
+  }
+
+  const content = String(payload.content ?? payload.description ?? '');
+  const transferAmount = Number(payload.transferAmount ?? 0);
+  const referenceCode = payload.referenceCode
+    ? String(payload.referenceCode).trim()
+    : payload.id !== undefined
+      ? `SEPAY_${String(payload.id)}`
+      : `SEPAY_${Date.now()}`;
+
+  // 3. Extract bookingId via /HOTEL(\d+)/i
+  const orderMatch = /HOTEL(\d+)/i.exec(content);
+  if (!orderMatch) {
+    return { success: true, matched: false, reason: 'no_booking_code_in_content' };
+  }
+
+  const bookingId = Number(orderMatch[1]);
+  if (!Number.isInteger(bookingId) || bookingId <= 0) {
+    return { success: true, matched: false, reason: 'invalid_booking_id' };
+  }
+
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    include: {
+      room: { select: { hotel: { select: { name: true } } } },
+      payments: {
+        orderBy: { createdAt: 'desc' },
+        include: { attempts: { orderBy: { attemptNumber: 'desc' } } },
+      },
+    },
+  });
+
+  if (!booking) {
+    return { success: true, matched: false, bookingId, reason: 'booking_not_found' };
+  }
+  if (booking.status === PrismaBookingStatus.cancelled) {
+    return { success: true, matched: false, bookingId, reason: 'booking_cancelled' };
+  }
+
+  const expectedAmount = Math.round(Number(booking.totalPrice));
+  if (Number.isNaN(transferAmount) || transferAmount < expectedAmount) {
+    console.warn(
+      `[SePay Webhook] Booking #${bookingId}: Số tiền chuyển (${transferAmount}) nhỏ hơn tổng đơn (${expectedAmount}).`,
+    );
+    return { success: true, matched: false, bookingId, reason: 'insufficient_amount' };
+  }
+
+  // 4. Mark Payment as PAID (SUCCEEDED) and KEEP Booking.status = pending for Admin approval
+  await prisma.$transaction(async (tx) => {
+    const alreadyPaid = booking.payments.some(
+      (p) => p.status === PrismaPaymentStatus.SUCCEEDED,
+    );
+    if (alreadyPaid) return;
+
+    const now = new Date();
+    const orderCode = `HOTEL${booking.id}`;
+    const latestPayment = booking.payments[0] ?? null;
+    const providerLabel = payload.gateway ? `VietQR · ${payload.gateway}` : 'VietQR (SePay)';
+
+    if (latestPayment) {
+      const nextAttempt =
+        latestPayment.attempts.reduce((max, a) => Math.max(max, a.attemptNumber), 0) + 1;
+      await tx.paymentAttempt.create({
+        data: {
+          paymentId: latestPayment.id,
+          attemptNumber: nextAttempt,
+          providerReference: referenceCode,
+          status: 'SUCCEEDED',
+          startedAt: now,
+          completedAt: now,
+        },
+      });
+      await tx.payment.update({
+        where: { id: latestPayment.id },
+        data: {
+          status: PrismaPaymentStatus.SUCCEEDED,
+          provider: 'VIETQR',
+          paymentMethodName: providerLabel,
+          transactionRef: orderCode,
+          providerPaymentId: referenceCode,
+          paidAt: now,
+        },
+      });
+    } else {
+      const createdPayment = await tx.payment.create({
+        data: {
+          bookingId: booking.id,
+          amount: expectedAmount,
+          currency: 'VND',
+          provider: 'VIETQR',
+          paymentMethodName: providerLabel,
+          transactionRef: orderCode,
+          providerPaymentId: referenceCode,
+          idempotencyKey: `sepay_b${booking.id}_${referenceCode}`,
+          status: PrismaPaymentStatus.SUCCEEDED,
+          paidAt: now,
+        },
+      });
+      await tx.paymentAttempt.create({
+        data: {
+          paymentId: createdPayment.id,
+          attemptNumber: 1,
+          providerReference: referenceCode,
+          status: 'SUCCEEDED',
+          startedAt: now,
+          completedAt: now,
+        },
+      });
+    }
+
+    // Do NOT auto-confirm booking; keep status = pending for Admin to approve room
+    const bookingCode = formatBookingCode(booking.id);
+    const hotelName = booking.room?.hotel.name ?? 'khách sạn';
+    await tx.notification.create({
+      data: {
+        userId: booking.userId,
+        title: 'Chuyển tiền thành công!',
+        message: `Hệ thống đã nhận ${transferAmount.toLocaleString('vi-VN')} ₫ cho đơn ${bookingCode} tại ${hotelName}. Đơn đang chờ khách sạn duyệt phòng.`,
+        type: 'payment_received',
+      },
+    });
+  });
+
+  return { success: true, matched: true, bookingId };
 }
 
 export async function createPaymentUrl(

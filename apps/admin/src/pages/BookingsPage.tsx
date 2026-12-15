@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
+import { useOutletContext } from 'react-router-dom';
+import { CheckCircle2, ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
 import { AdminBookingItem, BOOKING_STATUS, BookingStatus } from '@hotel-booking/shared';
 import { adminService, getApiErrorMessage } from '../services/admin.service';
+import { AdminShellOutletContext } from '../components/AppShell';
 import { Modal } from '../components/Modal';
 import { formatCurrency, formatDate } from '../utils/format';
 
@@ -22,7 +24,7 @@ function getBookingBadge(status: BookingStatus) {
     case BOOKING_STATUS.CANCELLED:
       return { label: 'Đã hủy', cls: 'bg-[#FDECEC] text-[#E54848]' };
     default:
-      return { label: 'Chờ xác nhận', cls: 'bg-amber-50 text-amber-700' };
+      return { label: 'Chờ duyệt', cls: 'bg-amber-50 text-amber-700' };
   }
 }
 
@@ -36,15 +38,13 @@ function getPaymentBadge(status?: string | null, provider?: string | null) {
     return { label: 'Đã hủy thanh toán', cls: 'bg-[#F5F7FC] text-[#5B677D]' };
   }
   if (normalized === 'FAILED') {
-    return { label: 'Thất bại', cls: 'bg-[#FDECEC] text-[#E54848]' };
+    return { label: 'Thanh toán thất bại', cls: 'bg-[#FDECEC] text-[#E54848]' };
   }
-  if (normalized === 'PROCESSING') {
-    return { label: `Đang xử lý${providerSuffix}`, cls: 'bg-[#E8EEFF] text-[#123D7A]' };
-  }
-  return { label: `Chưa thanh toán${providerSuffix}`, cls: 'bg-[#F5F7FC] text-[#5B677D]' };
+  return { label: `Chờ thanh toán${providerSuffix}`, cls: 'bg-amber-50 text-amber-700' };
 }
 
 export function BookingsPage() {
+  const outletCtx = useOutletContext<AdminShellOutletContext | undefined>();
   const [bookings, setBookings] = useState<AdminBookingItem[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -62,6 +62,11 @@ export function BookingsPage() {
   const [nextStatus, setNextStatus] = useState<BookingStatus>(BOOKING_STATUS.CONFIRMED);
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+
+  // Confirm VietQR payment modal
+  const [confirmingBooking, setConfirmingBooking] = useState<AdminBookingItem | null>(null);
+  const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -113,10 +118,27 @@ export function BookingsPage() {
       });
       setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       setEditingBooking(null);
+      void outletCtx?.refreshPendingPayments();
     } catch (err) {
       setModalError(getApiErrorMessage(err, 'Không thể cập nhật trạng thái đơn.'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleApproveBooking = async () => {
+    if (!confirmingBooking) return;
+    setConfirmingPayment(true);
+    setConfirmError(null);
+    try {
+      const updated = await adminService.approveBooking(confirmingBooking.id);
+      setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+      setConfirmingBooking(null);
+      void outletCtx?.refreshPendingPayments();
+    } catch (err) {
+      setConfirmError(getApiErrorMessage(err, 'Không thể duyệt đơn đặt phòng này.'));
+    } finally {
+      setConfirmingPayment(false);
     }
   };
 
@@ -187,8 +209,8 @@ export function BookingsPage() {
                 <th className="px-5 py-3.5">Khách sạn & Phòng</th>
                 <th className="px-5 py-3.5">Nhận / Trả phòng</th>
                 <th className="px-5 py-3.5 text-right">Tổng tiền</th>
-                <th className="px-5 py-3.5">Thanh toán</th>
-                <th className="px-5 py-3.5">Trạng thái đơn</th>
+                <th className="px-5 py-3.5">Trạng thái thanh toán</th>
+                <th className="px-5 py-3.5">Trạng thái đặt phòng</th>
                 <th className="px-5 py-3.5 text-right">Thao tác</th>
               </tr>
             </thead>
@@ -233,13 +255,28 @@ export function BookingsPage() {
                         </span>
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openStatusModal(b)}
-                          className="rounded-lg bg-[#E8EEFF] px-3 py-1.5 text-xs font-semibold text-[#123D7A] transition-colors hover:bg-[#dce5ff]"
-                        >
-                          Cập nhật
-                        </button>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {b.status === BOOKING_STATUS.PENDING ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmingBooking(b);
+                                setConfirmError(null);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#123D7A] px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Duyệt đặt phòng
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => openStatusModal(b)}
+                            className="rounded-lg bg-[#E8EEFF] px-3 py-1.5 text-xs font-semibold text-[#123D7A] transition-colors hover:bg-[#dce5ff]"
+                          >
+                            Cập nhật
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -284,6 +321,91 @@ export function BookingsPage() {
           </div>
         </div>
       </div>
+
+      {/* Approve Booking Modal */}
+      <Modal
+        open={confirmingBooking !== null}
+        title="Duyệt đơn đặt phòng"
+        subtitle={
+          confirmingBooking
+            ? `${confirmingBooking.bookingCode} · ${confirmingBooking.hotelName}`
+            : undefined
+        }
+        onClose={() => {
+          if (!confirmingPayment) setConfirmingBooking(null);
+        }}
+      >
+        {confirmingBooking ? (
+          <div className="space-y-4">
+            {confirmError ? (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-[#E54848]">
+                {confirmError}
+              </div>
+            ) : null}
+
+            <div className="rounded-xl border border-[#E4E9F2] bg-[#F5F7FC] p-4 text-xs text-[#5B677D]">
+              <div className="flex justify-between py-1">
+                <span>Khách hàng</span>
+                <span className="font-semibold text-[#172033]">
+                  {confirmingBooking.customerName}
+                </span>
+              </div>
+              <div className="flex justify-between py-1">
+                <span>Khách sạn & Phòng</span>
+                <span className="font-semibold text-[#172033]">
+                  {confirmingBooking.hotelName} · {confirmingBooking.roomType}
+                </span>
+              </div>
+              <div className="flex justify-between py-1">
+                <span>Trạng thái thanh toán</span>
+                <span
+                  className={`font-semibold ${
+                    confirmingBooking.paymentStatus === 'SUCCEEDED'
+                      ? 'text-[#16A36A]'
+                      : 'text-amber-700'
+                  }`}
+                >
+                  {confirmingBooking.paymentStatus === 'SUCCEEDED'
+                    ? 'Đã thanh toán'
+                    : 'Chờ thanh toán'}
+                </span>
+              </div>
+              <div className="flex justify-between py-1">
+                <span>Tổng tiền</span>
+                <span className="text-sm font-bold text-[#123D7A]">
+                  {formatCurrency(confirmingBooking.totalPrice)}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs leading-relaxed text-[#5B677D]">
+              Xác nhận duyệt phòng cho đơn này? Trạng thái đặt phòng sẽ chuyển sang{' '}
+              <strong className="text-[#16A36A]">Đã xác nhận</strong> và gửi thông báo ngay tới
+              ứng dụng của khách hàng.
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={confirmingPayment}
+                onClick={() => setConfirmingBooking(null)}
+                className="h-10 rounded-xl border border-[#E4E9F2] bg-white px-4 text-sm font-medium text-[#5B677D] hover:bg-[#F5F7FC] disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={confirmingPayment}
+                onClick={() => void handleApproveBooking()}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#123D7A] px-5 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                {confirmingPayment ? 'Đang duyệt...' : 'Duyệt đặt phòng'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
 
       {/* Update Status Modal */}
       <Modal

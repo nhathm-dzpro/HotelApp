@@ -21,8 +21,9 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
     checkOut,
     totalPrice,
     paymentLabel,
+    pendingApproval,
   } = route.params;
-  const paidViaLabel = `Paid via ${paymentLabel || 'VNPay'}`;
+  const paidViaLabel = `Paid via ${paymentLabel || 'VietQR'}`;
   const isHourly = bookingType === 'HOURLY';
 
   return (
@@ -31,8 +32,14 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
         <Ionicons name="checkmark" size={42} color={COLORS.white} />
       </View>
 
-      <Text style={styles.title}>Booking Confirmed!</Text>
-      <Text style={styles.subtitle}>Your booking has been successfully placed.</Text>
+      <Text style={styles.title}>
+        {pendingApproval ? 'Chuyển tiền thành công!' : 'Booking Confirmed!'}
+      </Text>
+      <Text style={styles.subtitle}>
+        {pendingApproval
+          ? 'Đã nhận thanh toán. Đơn của bạn đang chờ khách sạn duyệt phòng.'
+          : 'Your booking has been successfully placed.'}
+      </Text>
 
       <View style={styles.summaryCard}>
         <View style={styles.cardHeaderRow}>
@@ -40,7 +47,7 @@ export function BookingConfirmedScreen({ route, navigation }: Props) {
           <View style={styles.paidBadge}>
             <Ionicons name="checkmark-circle" size={13} color={COLORS.success} />
             <Text style={styles.paidBadgeText} numberOfLines={1}>
-              Paid
+              {pendingApproval ? 'Đã thanh toán · Chờ duyệt' : 'Paid'}
             </Text>
           </View>
         </View>

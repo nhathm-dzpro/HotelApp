@@ -6,24 +6,34 @@ import {
   CalendarCheck2,
   CheckCheck,
   Hotel,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Search,
   Star,
   Users,
+  X,
 } from 'lucide-react';
 import { AppNotification } from '@hotel-booking/shared';
 import { useAuthStore } from '../store/authStore';
 import { notificationService } from '../services/notification.service';
+import { adminService } from '../services/admin.service';
 import { formatDate, getInitials } from '../utils/format';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/bookings', label: 'Bookings', icon: CalendarCheck2 },
+  { to: '/bookings', label: 'Bookings', icon: CalendarCheck2, showPendingBadge: true },
   { to: '/hotels', label: 'Hotels & Rooms', icon: Hotel },
   { to: '/users', label: 'Users', icon: Users },
   { to: '/reviews', label: 'Reviews', icon: Star },
+  { to: '/payment-settings', label: 'Cài đặt thanh toán', icon: Landmark },
 ];
+
+export interface AdminShellOutletContext {
+  searchQuery: string;
+  pendingPaymentsCount: number;
+  refreshPendingPayments: () => Promise<void>;
+}
 
 export function AppShell() {
   const navigate = useNavigate();
@@ -33,7 +43,11 @@ export function AppShell() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
+  const [pendingToast, setPendingToast] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const prevPendingCountRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadNotifications = useCallback(async () => {
     try {
@@ -45,9 +59,38 @@ export function AppShell() {
     }
   }, []);
 
+  const refreshPendingPayments = useCallback(async () => {
+    try {
+      const data = await adminService.getPendingPayments();
+      const nextCount = data.count;
+      setPendingPaymentsCount(nextCount);
+
+      if (prevPendingCountRef.current !== null && nextCount > prevPendingCountRef.current) {
+        setPendingToast('Có đơn đặt phòng mới đã thanh toán đang chờ duyệt phòng!');
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => {
+          setPendingToast(null);
+        }, 7000);
+      }
+      prevPendingCountRef.current = nextCount;
+    } catch {
+      // Ignore silent polling errors
+    }
+  }, []);
+
   useEffect(() => {
     void loadNotifications();
-  }, [loadNotifications]);
+    void refreshPendingPayments();
+
+    const pollInterval = setInterval(() => {
+      void refreshPendingPayments();
+    }, 5000);
+
+    return () => {
+      clearInterval(pollInterval);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [loadNotifications, refreshPendingPayments]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -89,20 +132,27 @@ export function AppShell() {
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-4">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          {NAV_ITEMS.map(({ to, label, icon: Icon, showPendingBadge }) => (
             <NavLink
               key={to}
               to={to}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                `flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
                   isActive
                     ? 'bg-[#E8EEFF] font-semibold text-[#123D7A]'
                     : 'text-[#5B677D] hover:bg-[#F5F7FC] hover:text-[#172033]'
                 }`
               }
             >
-              <Icon className="h-[18px] w-[18px]" />
-              <span>{label}</span>
+              <span className="flex items-center gap-3">
+                <Icon className="h-[18px] w-[18px]" />
+                <span>{label}</span>
+              </span>
+              {showPendingBadge && pendingPaymentsCount > 0 ? (
+                <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-[#E54848] px-1.5 py-0.5 text-[11px] font-bold text-white">
+                  {pendingPaymentsCount}
+                </span>
+              ) : null}
             </NavLink>
           ))}
         </nav>
@@ -218,9 +268,48 @@ export function AppShell() {
 
         {/* Scrollable Content Area */}
         <main className="flex-1 overflow-y-auto p-6 lg:p-8">
-          <Outlet context={{ searchQuery }} />
+          <Outlet
+            context={
+              {
+                searchQuery,
+                pendingPaymentsCount,
+                refreshPendingPayments,
+              } satisfies AdminShellOutletContext
+            }
+          />
         </main>
       </div>
+
+      {/* Live Toast Notification for New Pending Payments */}
+      {pendingToast ? (
+        <div className="fixed bottom-6 right-6 z-50 flex max-w-sm items-start gap-3 rounded-2xl border border-[#123D7A]/20 bg-white p-4 shadow-card">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#E8EEFF] text-[#123D7A]">
+            <Bell className="h-4 w-4" />
+          </span>
+          <div className="flex-1">
+            <p className="text-sm font-bold text-[#172033]">Đơn mới chờ duyệt phòng</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-[#5B677D]">{pendingToast}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setPendingToast(null);
+                navigate('/bookings');
+              }}
+              className="mt-2 text-xs font-semibold text-[#123D7A] hover:underline"
+            >
+              Xem đơn đặt phòng →
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPendingToast(null)}
+            className="text-[#8994A8] hover:text-[#172033]"
+            aria-label="Đóng thông báo"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
